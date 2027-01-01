@@ -1,5 +1,8 @@
 /* نجم الصحة — Service Worker: تشغيل أوفلاين بعد أول فتح */
-const CACHE = "nigm-health-v17";
+const CACHE = "nigm-health-v18";
+/* صوت إجابات نجم (شاكر): بيتحمل عند الطلب من مستودع البيانات وبيتخزن هنا بعد أول سماع */
+const AUDIO_CACHE = "nigm-answer-audio-v1";
+const AUDIO_PREFIX = "https://raw.githubusercontent.com/mrnageb1999-bot/nigm-health-data/main/audio/";
 const ASSETS = [
   ".",
   "index.html",
@@ -27,13 +30,28 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== AUDIO_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
+  // صوت الإجابات: الكاش أولًا، والشبكة عند أول سماع بس
+  if (e.request.method === "GET" && e.request.url.startsWith(AUDIO_PREFIX)) {
+    e.respondWith(
+      caches.open(AUDIO_CACHE).then((c) =>
+        c.match(e.request).then((hit) =>
+          hit ||
+          fetch(e.request).then((res) => {
+            if (res.ok) c.put(e.request, res.clone());
+            return res;
+          })
+        )
+      )
+    );
+    return;
+  }
   // طلبات خارجية (مزامنة الإجابات، نموذج الأسئلة، روابط المصادر) تعدي للشبكة مباشرة
   if (url.origin !== self.location.origin || e.request.method !== "GET") return;
   // ملفات التطبيق: الشبكة أولًا عشان التحديثات توصل، والكاش بديل أوفلاين

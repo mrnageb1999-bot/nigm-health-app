@@ -962,7 +962,8 @@ function vaccineAgeReply(q) {
   var intro = age < target.months
     ? "<p>المعاد الجاي لابنك هو تطعيم " + (target.months === 0 ? "الولادة" : target.months + " شهور") + ":</p>"
     : "";
-  return { kind: "approved", html: intro + approvedReplyHtml(ans) };
+  return { kind: "approved", html: intro + approvedReplyHtml(ans),
+    voiceQuestion: intro ? null : ans.question };
 }
 function nigmReply(q) {
   var nq = normalize(q), ct = contentTokens(q);
@@ -1004,7 +1005,8 @@ function nigmReply(q) {
   if (camp) return camp;
   /* إجابة معتمدة قوية تتقدم على اليوم العالمي غير الصريح والثابت */
   if (approved && approved.strong)
-    return { kind: "approved", html: approvedReplyHtml(approved.item) };
+    return { kind: "approved", html: approvedReplyHtml(approved.item),
+      voiceQuestion: approved.item.question };
   /* 5) يوم عالمي من غير علامة */
   if (worldRanked.length && worldRanked[0].score >= 21)
     return { kind: "world-day", html: worldHtml(worldRanked[0].item) };
@@ -1036,7 +1038,8 @@ function nigmReply(q) {
   if (topRumor) return { kind: "rumor", html: rumorReplyHtml(topRumor.item) };
   if (topTopic) return { kind: "topic", html: topicReplyHtml(topTopic.item) };
   /* أي إجابة معتمدة تكفي لو الثابت معندوش رد */
-  if (approved) return { kind: "approved", html: approvedReplyHtml(approved.item) };
+  if (approved) return { kind: "approved", html: approvedReplyHtml(approved.item),
+    voiceQuestion: approved.item.question };
   /* 10) بلا كلمات مميزة */
   if (!ct.distinctive.length) return { kind: "unclear", html: TPL.unclearHtml };
   /* 11) صحي مجهول: من غير تخمين، حفظ محلي، توجيه للخطوط */
@@ -1681,7 +1684,7 @@ function cleanSpeechText(text, keepPauses) {
     .replace(/[٠-٩]/g, function (d) { return String("٠١٢٣٤٥٦٧٨٩".indexOf(d)); })
     .replace(/[۰-۹]/g, function (d) { return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)); })
     /* الخطوط الساخنة تتقري رقم رقم بدل رقم طويل ملخبط */
-    .replace(/\b\d{3,5}\b/g, function (n) {
+    .replace(/(?<!\d)\d{3,5}(?!\d)/g, function (n) {
       if (SPEECH_HOTLINES.indexOf(n) < 0) return n;
       return n.split("").map(function (d) { return SPEECH_DIGITS[+d]; }).join(" ");
     })
@@ -1865,6 +1868,119 @@ function playVoiceClip(src, button) {
   if (played && played.catch) played.catch(done);
   return true;
 }
+/* إجابات نجم بصوت شاكر (ar-EG-ShakirNeural): ملف mp3 لكل إجابة معتمدة،
+   بيتحمل أونلاين عند الطلب من مستودع البيانات وبيتخزن في كاش المتصفح
+   بعد أول سماع، بدل ما يتضمّن كله في التطبيق. لو الملف مش موجود أو
+   مفيش نت ومش متخزن، الرد بيتقال بصوت الجهاز زي قبل كده.
+   الترحيب والانتظار يفضلوا بصوت محمود المستنسخ. */
+var ANSWER_AUDIO = {
+  baseUrl: "https://raw.githubusercontent.com/mrnageb1999-bot/nigm-health-data/main/audio/",
+  cacheName: "nigm-answer-audio-v1"
+};
+/* SHA-256 مختصر: اسم ملف الإجابة هو أول 16 حرف من هاش نص سؤالها،
+   نفس التسمية اللي اتولدت بيها الملفات في مستودع البيانات */
+function sha256Hex(text) {
+  var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  var bytes = unescape(encodeURIComponent(String(text || "")));
+  var bitLen = bytes.length * 8;
+  bytes += "\x80";
+  while (bytes.length % 64 !== 56) bytes += "\x00";
+  for (var i = 7; i >= 0; i--) bytes += String.fromCharCode(Math.floor(bitLen / Math.pow(2, i * 8)) % 256);
+  function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+  for (var b = 0; b < bytes.length; b += 64) {
+    var w = [];
+    for (var t = 0; t < 64; t++) {
+      if (t < 16) {
+        w[t] = (bytes.charCodeAt(b + t * 4) << 24) | (bytes.charCodeAt(b + t * 4 + 1) << 16) |
+          (bytes.charCodeAt(b + t * 4 + 2) << 8) | bytes.charCodeAt(b + t * 4 + 3);
+      } else {
+        var s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+        var s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
+      }
+    }
+    var a = H[0], bb = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (var j = 0; j < 64; j++) {
+      var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      var ch = (e & f) ^ (~e & g);
+      var t1 = (h + S1 + ch + K[j] + w[j]) | 0;
+      var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      var maj = (a & bb) ^ (a & c) ^ (bb & c);
+      var t2 = (S0 + maj) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
+    }
+    H = [(H[0] + a) | 0, (H[1] + bb) | 0, (H[2] + c) | 0, (H[3] + d) | 0,
+         (H[4] + e) | 0, (H[5] + f) | 0, (H[6] + g) | 0, (H[7] + h) | 0];
+  }
+  return H.map(function (x) { return ("0000000" + (x >>> 0).toString(16)).slice(-8); }).join("");
+}
+function answerAudioUrl(question) {
+  if (!question) return null;
+  return ANSWER_AUDIO.baseUrl + sha256Hex(question).slice(0, 16) + ".mp3";
+}
+function playAnswerAudio(question, spokenText, button) {
+  var url = answerAudioUrl(question);
+  if (!url || typeof Audio === "undefined") return speakText(spokenText, button);
+  if (button && currentSpeechButton === button) { stopSpeaking(); return false; }
+  stopSpeaking();
+  var token = ++currentSpeechToken;
+  currentSpeechButton = button || null;
+  setSpeechButtonState(currentSpeechButton, true);
+  function fallback() {
+    if (token !== currentSpeechToken) return;
+    setSpeechButtonState(currentSpeechButton, false);
+    currentSpeechButton = null;
+    currentVoiceClip = null;
+    speakText(spokenText, button);
+  }
+  function playSrc(src, isObjectUrl) {
+    if (token !== currentSpeechToken) return;
+    var audio;
+    try { audio = new Audio(src); } catch (e) { fallback(); return; }
+    currentVoiceClip = audio;
+    audio.addEventListener("ended", function () {
+      if (isObjectUrl && typeof URL !== "undefined" && URL.revokeObjectURL) URL.revokeObjectURL(src);
+      if (token !== currentSpeechToken) return;
+      setSpeechButtonState(currentSpeechButton, false);
+      currentSpeechButton = null;
+      if (currentVoiceClip === audio) currentVoiceClip = null;
+    });
+    audio.addEventListener("error", fallback);
+    var played = audio.play();
+    if (played && played.catch) played.catch(fallback);
+  }
+  function fetchAndPlay(cache) {
+    if (typeof fetch === "undefined") { playSrc(url, false); return; }
+    fetch(url).then(function (res) {
+      if (!res || !res.ok) throw new Error("audio " + (res && res.status));
+      if (cache) { try { cache.put(url, res.clone()); } catch (e) {} }
+      return res.blob();
+    }).then(function (blob) {
+      playSrc(URL.createObjectURL(blob), true);
+    }).catch(fallback);
+  }
+  if (typeof window !== "undefined" && window.caches && window.caches.open) {
+    window.caches.open(ANSWER_AUDIO.cacheName).then(function (cache) {
+      return cache.match(url).then(function (hit) {
+        if (hit) return hit.blob().then(function (blob) {
+          playSrc(URL.createObjectURL(blob), true);
+        });
+        fetchAndPlay(cache);
+      });
+    }).catch(function () { fetchAndPlay(null); });
+  } else {
+    fetchAndPlay(null);
+  }
+  return true;
+}
 var ACTION_ICONS = {
   speak: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4Zm13.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15Zm-2-7.6v2.1a6 6 0 0 1 0 11v2.1a8 8 0 0 0 0-15.2Z"/></svg>',
   source: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h11l5 5v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm10 1.5V9h4.5L15 4.5ZM8 13h8v2H8v-2Zm0 4h5v2H8v-2Z"/></svg>',
@@ -1896,19 +2012,20 @@ function copyReplyText(text, button) {
     document.body.removeChild(area);
   } catch (e) { done(false); }
 }
-function decorateBotMessage(div, html, autoSpeak, voiceClip) {
+function decorateBotMessage(div, html, autoSpeak, voiceClip, voiceQuestion) {
   div.innerHTML = '<div class="msg-name">★ نجم</div>' + html;
   var spokenText = speechTextFromHtml(html);
   /* شريط أيقونات صغير في صف واحد تحت الرسالة زي واتساب وماسنجر */
   var bar = document.createElement("div");
   bar.className = "msg-actions";
   var speakButton = null;
-  if (voiceClip || (speechOutputSupported() && spokenText)) {
+  if (voiceClip || voiceQuestion || (speechOutputSupported() && spokenText)) {
     speakButton = actionButton("speak", "اسمع الرد", "اسمع الرد بالصوت");
     speakButton.classList.add("speak-btn");
     speakButton.setAttribute("aria-pressed", "false");
     speakButton.addEventListener("click", function () {
       if (voiceClip) playVoiceClip(voiceClip, speakButton);
+      else if (voiceQuestion) playAnswerAudio(voiceQuestion, spokenText, speakButton);
       else speakText(spokenText, speakButton);
     });
     bar.appendChild(speakButton);
@@ -1940,7 +2057,10 @@ function decorateBotMessage(div, html, autoSpeak, voiceClip) {
   }
   if (bar.children.length) div.appendChild(bar);
   if (sourceBody) div.appendChild(sourceBody);
-  if (autoSpeak && speakButton) speakText(spokenText, speakButton);
+  if (autoSpeak && speakButton) {
+    if (voiceQuestion) playAnswerAudio(voiceQuestion, spokenText, speakButton);
+    else speakText(spokenText, speakButton);
+  }
   return div;
 }
 function recognitionErrorMessage(error) {
@@ -2047,7 +2167,8 @@ function addMsg(html, who, opts) {
   var box = $("chat-messages");
   var div = document.createElement("div");
   div.className = "msg " + who;
-  if (who === "bot" && !(opts && opts.typing)) decorateBotMessage(div, html, !!(opts && opts.autoSpeak), opts && opts.voiceClip);
+  if (who === "bot" && !(opts && opts.typing)) decorateBotMessage(div, html, !!(opts && opts.autoSpeak), opts && opts.voiceClip,
+      opts && opts.voiceQuestion);
   else div.innerHTML = (who === "bot" ? '<div class="msg-name">★ نجم</div>' : "") + html;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
@@ -2067,7 +2188,7 @@ function askNigm(q, opts) {
     var box = $("chat-messages");
     function show(r) {
       if (opts && opts.fromVoice) stopSpeaking(); /* اقطع عبارة الانتظار */
-      decorateBotMessage(typing, r.html, !!(opts && opts.fromVoice));
+      decorateBotMessage(typing, r.html, !!(opts && opts.fromVoice), null, r.voiceQuestion);
       box.scrollTop = box.scrollHeight;
     }
     if (reply.kind !== "unknown-health") { show(reply); return; }
@@ -2293,6 +2414,7 @@ if (typeof module !== "undefined" && module.exports) {
     renderNews: renderNews, renderHome: renderHome, state: state,
     cleanSpeechText: cleanSpeechText, speechTextFromHtml: speechTextFromHtml,
     splitSpeechText: splitSpeechText, voiceInputSupported: voiceInputSupported,
-    speechOutputSupported: speechOutputSupported, pickArabicVoice: pickArabicVoice, NIGM_VOICE: NIGM_VOICE, playVoiceClip: playVoiceClip };
+    speechOutputSupported: speechOutputSupported, pickArabicVoice: pickArabicVoice, NIGM_VOICE: NIGM_VOICE, playVoiceClip: playVoiceClip,
+    sha256Hex: sha256Hex, answerAudioUrl: answerAudioUrl, playAnswerAudio: playAnswerAudio, ANSWER_AUDIO: ANSWER_AUDIO };
 }
 })();
