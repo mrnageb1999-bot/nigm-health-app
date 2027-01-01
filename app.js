@@ -1141,8 +1141,6 @@ function renderHome() {
   $("view").innerHTML =
     '<div class="brand"><img src="assets/nigm-logo.jpg" alt="لوجو نجم الصحة">' +
     '<div><div class="brand-name">نجم الصحة</div><div class="brand-tag">اتأكد قبل ما تنشرها</div></div></div>' +
-    '<div class="hero-questions"><h1>عايز تعرف عن <span class="gold">موضوع صحي؟</span></h1>' +
-    '<h2>سمعت شائعة صحية؟ <span class="gold">اتأكد قبل ما تنشرها</span></h2></div>' +
     '<div class="tiles" role="group" aria-label="' + esc(h.tilesGroupLabel) + '">' +
     '<button type="button" class="tile topics" data-nav="topics"><span class="tile-num">١</span>' +
     "<h3>" + esc(h.topicsTile.title) + "</h3><p>" + esc(h.topicsTile.description) + "</p>" +
