@@ -95,7 +95,7 @@ var GENERIC_STEMS = {};
   GENERIC_STEMS[stemWord(normalize(w))] = 1;
 });
 /* حشو بصيغته الحرفية بس، عشان جذعه كلمة موضوع: سمعنا/سمع، بالليل/ليل */
-var EXACT_GENERIC = { "سمعنا": 1, "وسمعنا": 1, "بالليل": 1 };
+var EXACT_GENERIC = { "سمعنا": 1, "وسمعنا": 1, "بالليل": 1, "برده": 1, "وبرده": 1 };
 function isGenericToken(w) {
   if (EXACT_GENERIC[w]) return true;
   if (GENERIC_STEMS[stemWord(w)]) return true;
@@ -248,7 +248,7 @@ function phraseMatches(phrase, qtoks) {
 }
 var IGNORE = {};
 (M.ignoreTokens || []).forEach(function (w) { IGNORE[normalize(w)] = 1; });
-var EXTRA_HEALTH_WORDS = ["متلازمة", "غثيان", "ترجيع", "انسولين", "هبوط", "دوالي", "تشوه", "شلل"];
+var EXTRA_HEALTH_WORDS = ["متلازمة", "غثيان", "ترجيع", "انسولين", "هبوط", "دوالي", "تشوه", "شلل", "رباط", "صليبي"];
 function isHealthRelated(q) {
   var toks = expandTokens(q).filter(function (t) { return !IGNORE[t]; });
   var words = (M.healthWords || []).concat(EXTRA_HEALTH_WORDS);
@@ -446,6 +446,26 @@ function approvedMatch(q) {
       if (level >= 2 && tw.df >= 1 && tw.df <= 5) rareExact = true;
     });
     if (!matched) return;
+    /* كلمات نية عامة (علاج/دور/ياخد) لو موجودة في صيغة السؤال المعتمد
+       نفسه بتفرّق بين إجابات نفس الموضوع: علاج دور البرد غير الفرق
+       بين البرد والإنفلونزا غير المضاد الحيوي للبرد */
+    var gb = genericBonus(ct.generic, qWordsAll);
+    score += gb * 0.6;
+    /* عبارة متصلة من سؤال المستخدم موجودة بنفس الترتيب في السؤال
+       المعتمد (دور البرد/علاج دور البرد) دليل قوي على القصد */
+    var qStemsSeq = tokensOf(q).map(stemWord), aStemsSeq = qWordsAll.map(stemWord), phraseRun = 0;
+    for (var pi = 0; pi < qStemsSeq.length; pi++)
+      for (var pj = 0; pj < aStemsSeq.length; pj++) {
+        var run = 0;
+        while (pi + run < qStemsSeq.length && pj + run < aStemsSeq.length &&
+               qStemsSeq[pi + run] === aStemsSeq[pj + run]) run++;
+        /* العبارة لازم فيها كلمة مميزة، مش حشو بس زي «اعمل ايه» */
+        var hasDistinctive = false;
+        for (var pk = 0; pk < run; pk++)
+          if (ct.distinctive.some(function (t) { return stemWord(t) === qStemsSeq[pi + pk]; })) hasDistinctive = true;
+        if (run > phraseRun && hasDistinctive) phraseRun = run;
+      }
+    if (phraseRun >= 2) score += phraseRun * 1.2;
     var qWords = contentTokens(a.question).distinctive;
     var coverage = qWords.length
       ? qWords.filter(function (w) { return ct.distinctive.some(function (t) { return matchLevel(t, [w]) >= 2; }); }).length / qWords.length
@@ -454,7 +474,7 @@ function approvedMatch(q) {
     qWords.forEach(function (w) { qStems[stemWord(w)] = 1; });
     cands.push({ item: a, matched: matched, ratio: matched / ct.distinctive.length,
                  exact: normalize(a.question) === nq, coverage: coverage,
-                 score: score, rareExact: rareExact, strong: false, qStems: qStems });
+                 score: score, rareExact: rareExact, strong: false, qStems: qStems, gb: gb, phraseRun: phraseRun });
   });
   if (!cands.length) { LAST_APPROVED_CANDS = []; return null; }
   cands.sort(function (x, y) {
@@ -482,7 +502,8 @@ function approvedMatch(q) {
   if (!qualifies) return null;
   best.strong = best.exact || (best.matched >= 2 && best.ratio >= 0.75) || narrative ||
     (best.matched >= 2 && best.ratio >= 0.6 && best.score >= 5.5) ||
-    (best.matched === 1 && best.ratio === 1 && best.rareExact && best.score >= 5 && marginOk);
+    (best.matched === 1 && best.ratio === 1 && best.rareExact && best.score >= 5 && marginOk) ||
+    (best.ratio === 1 && best.score >= 5.2 && (best.gb >= 1 || best.phraseRun >= 2));
   return best;
 }
 
