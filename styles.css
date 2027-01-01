@@ -76,7 +76,6 @@ img{max-width:100%}
 .sources-row{display:flex;flex-wrap:wrap;gap:12px 28px}
 .source-item{display:flex;align-items:center;gap:10px;font-weight:700}
 .source-item img{width:46px;height:46px;object-fit:contain;border-radius:50%;background:#fff}
-.footer-note{text-align:center;color:var(--muted);font-size:14px;margin-top:22px}
 
 /* ---------- sections / generic ---------- */
 .back-home{

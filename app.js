@@ -1162,8 +1162,7 @@ function renderHome() {
     '<div class="sources-line"><div class="sources-label">' + esc(h.sourcesLabel) + '</div><div class="sources-row">' +
     '<span class="source-item"><img src="assets/ministry-logo.jpg" alt="شعار وزارة الصحة والسكان المصرية">وزارة الصحة والسكان المصرية</span>' +
     '<span class="source-item"><img src="assets/who-logo.svg" alt="شعار منظمة الصحة العالمية">منظمة الصحة العالمية</span>' +
-    "</div></div>" +
-    '<p class="footer-note">' + esc(UI.footer) + "</p>";
+    "</div></div>";
 }
 /* ---------- الموضوعات ---------- */
 function sectionCards(s) { return D.topics.filter(function (t) { return t.cat === s.title; }); }
