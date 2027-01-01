@@ -1,5 +1,5 @@
 /* نجم الصحة — Service Worker: تشغيل أوفلاين بعد أول فتح */
-const CACHE = "nigm-health-v3";
+const CACHE = "nigm-health-v4";
 const ASSETS = [
   ".",
   "index.html",

@@ -5,6 +5,16 @@ var D = (typeof NIGM_DATA !== "undefined") ? NIGM_DATA : null;
 if (!D) return;
 var UI = D.uiTexts, TPL = D.templates, M = D.matching;
 
+/* وسيط الذكاء الاصطناعي (الحل الهجين): لو المطابقة المحلية ما لقتش
+   إجابة واثقة والسؤال صحي وفي نت، التطبيق بيبعت السؤال + أقرب
+   إجابات موثقة للوسيط، والوسيط بيرد منها بس بمفتاح مخفي عنده.
+   حط عنوان الـWorker المنشور هنا مكان الـplaceholder عشان يشتغل؛
+   طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
+var NIGM_AI = {
+  proxyUrl: "https://nigm-ai.mrnageb1999.workers.dev/ask",
+  timeoutMs: 20000
+};
+
 /* ================= أدوات عامة ================= */
 function esc(s) {
   return String(s == null ? "" : s)
@@ -446,7 +456,7 @@ function approvedMatch(q) {
                  exact: normalize(a.question) === nq, coverage: coverage,
                  score: score, rareExact: rareExact, strong: false, qStems: qStems });
   });
-  if (!cands.length) return null;
+  if (!cands.length) { LAST_APPROVED_CANDS = []; return null; }
   cands.sort(function (x, y) {
     if (x.exact !== y.exact) return x.exact ? -1 : 1;
     if (y.score !== x.score) return y.score - x.score;
@@ -816,6 +826,68 @@ function saveUnknownQuestion(q) {
     localStorage.setItem(key, JSON.stringify(arr));
   } catch (e) { /* الحفظ المحلي اختياري */ }
   flushUnknownQuestions();
+}
+/* ================= الرد الهجين عبر وسيط الذكاء الاصطناعي =================
+   بيشتغل بس لما الرد المحلي «صحي مجهول»: السؤال بيتبعت مع أقرب
+   إجابات موثقة، والوسيط بيصيغ الرد منها بس. أي فشل (أوفلاين،
+   حصة خلصت، عنوان لسه placeholder) بيرجع null والتطبيق بيقع على
+   السلوك الحالي: تسجيل السؤال للمراجعة + الخطوط الساخنة.
+   خارج الصحة بيترفض محليًا وما بيتبعتش أبدًا. */
+function aiProxyConfigured() {
+  return !!NIGM_AI.proxyUrl && NIGM_AI.proxyUrl.indexOf("REPLACE-ME") === -1;
+}
+function nearestApprovedAnswers(q) {
+  approvedMatch(q); /* بيحدّث LAST_APPROVED_CANDS بأقرب مرشحين */
+  return LAST_APPROVED_CANDS
+    .filter(function (c) { return c.matched >= 1 && c.score >= 2; })
+    .slice(0, 3)
+    .map(function (c) {
+      return { question: c.item.question, answer: c.item.answer,
+               sourceName: c.item.sourceName || "", sourceUrl: c.item.sourceUrl || "" };
+    });
+}
+function aiAsk(q, fetchFn) {
+  if (!aiProxyConfigured()) return Promise.resolve(null);
+  if (typeof navigator !== "undefined" && navigator.onLine === false)
+    return Promise.resolve(null);
+  var answers = nearestApprovedAnswers(q);
+  if (!answers.length) return Promise.resolve(null);
+  var f = fetchFn || (typeof fetch !== "undefined" ? fetch : null);
+  if (!f) return Promise.resolve(null);
+  var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, NIGM_AI.timeoutMs) : null;
+  var opts = { method: "POST", headers: { "Content-Type": "application/json" },
+               body: JSON.stringify({ question: q, answers: answers }) };
+  if (ctrl) opts.signal = ctrl.signal;
+  return f(NIGM_AI.proxyUrl, opts)
+    .then(function (r) {
+      if (timer) clearTimeout(timer);
+      if (!r.ok) return null; /* حصة/معدل/خطأ وسيط: نقع على المحلي */
+      return r.json();
+    })
+    .then(function (doc) {
+      if (!doc || typeof doc.answer !== "string" || !doc.answer.trim()) return null;
+      var text = doc.answer.trim();
+      /* الوسيط نفسه قال ما عندوش رد موثق: خلي الرد المحلي المجهول */
+      if (text.indexOf("ما عنديش رد موثق") !== -1) return null;
+      var seen = {}, sources = "";
+      answers.forEach(function (a) {
+        var key = (a.sourceName || "") + "|" + (a.sourceUrl || "");
+        if (!seen[key] && (a.sourceName || a.sourceUrl)) {
+          seen[key] = 1;
+          sources += sourceDetails(a.sourceName, a.sourceUrl);
+        }
+      });
+      var note = NIGM_SYNC.unknownEndpoint
+        ? "سؤالك اتسجل كمان للمراجعة عشان نضيف إجابته الموثقة، من غير أي بيانات شخصية."
+        : "سؤالك اتحفظ على جهازك بس، من غير ما يتبعت لأي مكان.";
+      return { kind: "ai", html: "<p>" + nl2br(text) + "</p>" + sources +
+        '<p class="recorded-note">' + note + "</p>" };
+    })
+    .catch(function () {
+      if (timer) clearTimeout(timer);
+      return null;
+    });
 }
 /* اسم مرض/متلازمة مش موجود في المحتوى (مارفان، بهجت): مجهول فعلًا،
    ما نردش بأقرب إجابة عن كلمة تانية في الجملة */
@@ -1331,21 +1403,25 @@ function askNigm(q) {
     var reply;
     try { reply = nigmReply(q); }
     catch (e) { reply = { kind: "error", html: "<p>" + esc(UI.failureNotice) + "</p>" }; }
-    typing.innerHTML = '<div class="msg-name">★ نجم</div>' + reply.html;
     var box = $("chat-messages");
-    box.scrollTop = box.scrollHeight;
-    /* لو السؤال مجهول، جرّب مزامنة فورية: يمكن إجابته وصلت أونلاين
-       بعد ما التطبيق اتفتح — لو بقت موجودة، حدّث الرد في مكانه */
-    if (reply.kind === "unknown-health") {
-      syncOnline(true).then(function () {
-        var retry;
-        try { retry = nigmReply(q); } catch (e) { return; }
-        if (retry.kind !== "unknown-health") {
-          typing.innerHTML = '<div class="msg-name">★ نجم</div>' + retry.html;
-          box.scrollTop = box.scrollHeight;
-        }
-      }).catch(function () { /* صامت */ });
+    function show(r) {
+      typing.innerHTML = '<div class="msg-name">★ نجم</div>' + r.html;
+      box.scrollTop = box.scrollHeight;
     }
+    if (reply.kind !== "unknown-health") { show(reply); return; }
+    /* سؤال صحي مجهول محليًا (واتسجل خلاص للمراجعة): سيب مؤشر الكتابة،
+       جرّب مزامنة فورية الأول (يمكن إجابته وصلت أونلاين)، ولو لسه
+       مجهول اسأل وسيط الذكاء الاصطناعي بأقرب إجابات موثقة، ولو فشل
+       أو الحصة خلصت اعرض الرد المحلي المجهول زي ما هو */
+    syncOnline(true).then(function () {
+      var retry;
+      try { retry = nigmReply(q); } catch (e) { retry = reply; }
+      if (retry.kind !== "unknown-health") { show(retry); return null; }
+      return aiAsk(q).then(function (ai) { show(ai || reply); });
+    }).catch(function () {
+      aiAsk(q).then(function (ai) { show(ai || reply); },
+                    function () { show(reply); });
+    });
   }, 350);
 }
 function openChat(prefillQuestion) {
@@ -1532,6 +1608,7 @@ if (typeof module !== "undefined" && module.exports) {
     syncAnswersOnline: syncAnswersOnline, flushUnknownQuestions: flushUnknownQuestions,
     syncOnline: syncOnline,
     mergeAnswers: mergeAnswers, saveUnknownQuestion: saveUnknownQuestion, NIGM_SYNC: NIGM_SYNC,
+    aiAsk: aiAsk, nearestApprovedAnswers: nearestApprovedAnswers, NIGM_AI: NIGM_AI,
     campaignMessages: CAMP_MESSAGES };
 }
 })();
