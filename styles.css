@@ -57,19 +57,20 @@ img{max-width:100%}
 .tile h3{margin:0 0 6px;font-size:23px;color:var(--navy)}
 .tile p{margin:0;color:var(--muted);font-size:16.5px}
 .tile .tile-open{color:var(--blue);font-weight:700;margin-top:10px;display:block}
-.hotlines{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
-@media(max-width:560px){.hotlines{grid-template-columns:1fr}}
+.hotlines{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+@media(max-width:560px){.hotlines{grid-template-columns:repeat(3,1fr);gap:8px}}
 .hotline{
-  display:flex;align-items:center;gap:14px;text-decoration:none;color:var(--ink);
-  background:#fff;border:2px solid var(--gold2);border-radius:var(--radius);padding:16px 18px;
-  box-shadow:0 4px 16px rgba(23,35,59,.06);
+  display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;text-decoration:none;color:var(--ink);
+  background:#fff;border:2px solid var(--gold2);border-radius:var(--radius);padding:12px 6px;
+  box-shadow:0 4px 16px rgba(23,35,59,.06);min-width:0;
 }
 .hotline .phone-ico{
-  flex:0 0 auto;width:46px;height:46px;border-radius:50%;background:var(--gold2);color:var(--navy);
+  flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:var(--gold2);color:var(--navy);
   display:flex;align-items:center;justify-content:center;
 }
-.hotline .hot-num{font-size:30px;font-weight:800;color:var(--navy);line-height:1.2;direction:ltr;text-align:right}
-.hotline .hot-label{color:var(--muted);font-size:15.5px;line-height:1.5}
+.hotline .phone-ico svg{width:18px;height:18px}
+.hotline .hot-num{font-size:22px;font-weight:800;color:var(--navy);line-height:1.2;direction:ltr}
+.hotline .hot-label{color:var(--muted);font-size:13px;line-height:1.45}
 .sources-line{margin-top:20px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:14px 18px}
 .sources-line .sources-label{font-weight:800;color:var(--navy);margin-bottom:8px}
 .sources-row{display:flex;flex-wrap:wrap;gap:12px 28px}
@@ -259,6 +260,7 @@ details.source .source-body{margin-top:6px;color:var(--muted);font-size:15.5px;w
 #view.view-enter .tiles>.tile:nth-child(2){animation-delay:.34s,0s}
 #view.view-enter .hotlines>.hotline:nth-child(1){animation-delay:.42s}
 #view.view-enter .hotlines>.hotline:nth-child(2){animation-delay:.52s}
+#view.view-enter .hotlines>.hotline:nth-child(n+3){animation-delay:.6s}
 
 /* ---------- العنوان الرئيسي: نص دهبي لامع (React Bits) ---------- */
 .hero-questions{position:relative;overflow:hidden}
