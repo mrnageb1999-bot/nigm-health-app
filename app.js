@@ -1207,7 +1207,11 @@ function renderTopics() {
     html += '<br><button type="button" class="back-level" data-topics-back>' + esc(tp.backToMain) + "</button>" +
       '<h2 class="page-title">' + esc(s.number) + " · " + esc(s.shortTitle) + "</h2>";
     if (s.kind === "emerging") {
-      html += '<p class="page-sub">' + esc(tp.emergingNote) + '</p><div class="empty-note">' + esc(tp.emergingEmpty) + "</div>";
+      var emergingCards = sectionCards(s);
+      html += '<p class="page-sub">' + esc(tp.emergingNote) + "</p>" +
+        (emergingCards.length
+          ? emergingCards.map(function (t) { return topicCardBtn(t, D.topics.indexOf(t)); }).join("")
+          : '<div class="empty-note">' + esc(tp.emergingEmpty) + "</div>");
     } else {
       var cards = sectionCards(s);
       html += '<p class="page-sub">' + esc(tp.mainStructureNoteTemplate
@@ -1252,7 +1256,9 @@ function renderTopics() {
             meta = tp.worldTile.metaTemplate.replace("{count}", D.worldDays.length);
             openLabel = tp.worldCardOpen.replace("اسأل نجم عن اليوم ده", "افتح الأيام العالمية");
           } else if (s.kind === "emerging") {
-            meta = tp.emergingTile.metaEmpty; openLabel = tp.emergingTile.open;
+            var emergingCount = sectionCards(s).length;
+            meta = emergingCount ? tp.emergingTile.metaTemplate.replace("{count}", emergingCount) : tp.emergingTile.metaEmpty;
+            openLabel = tp.emergingTile.open;
           } else {
             meta = tp.mainTileMetaTemplate.replace("{subCount}", s.subtopics.length)
               .replace("{cardCount}", sectionCards(s).length);
