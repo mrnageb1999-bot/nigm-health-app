@@ -1,0 +1,1258 @@
+/* نجم الصحة — نسخة مستقلة (ويب + APK) — بتشتغل أوفلاين من file:// من غير أي خادم */
+(function () {
+"use strict";
+var D = (typeof NIGM_DATA !== "undefined") ? NIGM_DATA : null;
+if (!D) return;
+var UI = D.uiTexts, TPL = D.templates, M = D.matching;
+
+/* ================= أدوات عامة ================= */
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function nl2br(s) { return esc(s).replace(/\n/g, "<br>"); }
+function sourceDetails(name, url) {
+  if (!name && !url) return "";
+  var body = url
+    ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(name || url) + "</a>"
+    : esc(name);
+  return '<details class="source msg-source"><summary>المصدر</summary><div class="source-body">' + body + "</div></details>";
+}
+
+/* ================= التطبيع والمطابقة (من nigmMatching) ================= */
+var TYPO = M.typoFixes || {};
+function normalize(s) {
+  var out = String(s || "").toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[\u0625\u0623\u0622\u0627]/g, "\u0627")
+    .replace(/\u0629/g, "\u0647").replace(/\u0649/g, "\u064A")
+    .replace(/\u0624/g, "\u0648").replace(/\u0626/g, "\u064A")
+    .replace(/[\u061F\u060C\u061B\u00AB\u00BB\u201C\u201D\u2018\u2019]/g, " ")
+    .replace(/[^a-z0-9\u0621-\u064A\s]/g, " ")
+    .replace(/\s+/g, " ").trim();
+  if (!out) return "";
+  return out.split(" ").map(function (w) { return TYPO[w] || w; }).join(" ");
+}
+var TOKENS_CACHE = {};
+function tokensOf(s) {
+  if (TOKENS_CACHE[s]) return TOKENS_CACHE[s].slice();
+  var n = normalize(s), out = n ? n.split(" ") : [];
+  TOKENS_CACHE[s] = out;
+  return out.slice();
+}
+function stemWord(w) {
+  var s = w || "";
+  if (s.length > 5 && /^(وال|بال|كال|فال)/.test(s)) s = s.slice(3);
+  else if (s.length > 4 && s.indexOf("لل") === 0) s = s.slice(2);
+  else if (s.length > 4 && s.indexOf("ال") === 0) s = s.slice(2);
+  if (s.length >= 6 && /(ها|هم|نا)$/.test(s)) s = s.slice(0, -2);
+  if (s.length >= 4 && /ي$/.test(s)) s = s.slice(0, -1);
+  return s;
+}
+var GENERIC_STEMS = {};
+(M.genericTokens || []).forEach(function (w) { GENERIC_STEMS[stemWord(normalize(w))] = 1; });
+function isGenericToken(w) {
+  if (GENERIC_STEMS[stemWord(w)]) return true;
+  if (w.length > 2 && (w.charAt(0) === "و" || w.charAt(0) === "ف"))
+    return !!GENERIC_STEMS[stemWord(w.slice(1))];
+  return false;
+}
+function contentTokens(q) {
+  var seen = {}, distinctive = [], generic = [];
+  tokensOf(q).forEach(function (t) {
+    var s = stemWord(t);
+    if (!s || seen[s]) return;
+    seen[s] = 1;
+    if (isGenericToken(t) || t.length <= 1) generic.push(t);
+    else distinctive.push(t);
+  });
+  return { distinctive: distinctive, generic: generic };
+}
+/* مسافة تحرير مع تبديل حرفين متجاورين كغلطة واحدة */
+function editDist(a, b) {
+  var la = a.length, lb = b.length, i, j;
+  if (Math.abs(la - lb) > 2) return 99;
+  var d = [];
+  for (i = 0; i <= la; i++) { d[i] = [i]; }
+  for (j = 0; j <= lb; j++) d[0][j] = j;
+  for (i = 1; i <= la; i++) for (j = 1; j <= lb; j++) {
+    var cost = a[i - 1] === b[j - 1] ? 0 : 1;
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+      d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[la][lb];
+}
+function verbForms(w) {
+  var out = [w], cur = [w];
+  for (var k = 0; k < 2; k++) {
+    var next = [];
+    cur.forEach(function (x) {
+      if (x.length >= 4 && /^[بيتنسو]/.test(x)) { next.push(x.slice(1)); out.push(x.slice(1)); }
+    });
+    cur = next;
+  }
+  return out;
+}
+function wordMatch(a, b) {
+  var sa = stemWord(a), sb = stemWord(b);
+  if (!sa || !sb) return false;
+  if (sa === sb) return true;
+  var fa = verbForms(sa), fb = verbForms(sb), i, j;
+  for (i = 0; i < fa.length; i++) for (j = 0; j < fb.length; j++)
+    if (fa[i] === fb[j] && fa[i].length >= 3) return true;
+  var short = sa.length <= sb.length ? sa : sb, long = sa.length <= sb.length ? sb : sa;
+  if (long.indexOf(short) === 0) {
+    if (short.length >= 5) return true;
+    if (short.length === 4 && /^(ات|ين|ون|ه)$/.test(long.slice(4))) return true;
+  }
+  var minLen = Math.min(sa.length, sb.length);
+  if (minLen >= 7 && sa.slice(0, 2) === sb.slice(0, 2)) return editDist(sa, sb) <= 2;
+  if (minLen >= 4) return editDist(sa, sb) <= 1;
+  return false;
+}
+var SYN_BY_STEM = {};
+(M.synonymGroups || []).forEach(function (g) {
+  var stems = g.map(function (w) { return stemWord(normalize(w)); });
+  g.forEach(function (w) {
+    var key = stemWord(normalize(w));
+    SYN_BY_STEM[key] = (SYN_BY_STEM[key] || []).concat(stems);
+  });
+});
+function synonymTerms(qtok) { return SYN_BY_STEM[stemWord(qtok)] || []; }
+function matchLevel(qtok, words) {
+  var qs = stemWord(qtok), i;
+  for (i = 0; i < words.length; i++) if (stemWord(words[i]) === qs) return 3;
+  for (i = 0; i < words.length; i++) if (wordMatch(qtok, words[i])) return 2;
+  var terms = synonymTerms(qtok);
+  for (i = 0; i < terms.length; i++)
+    for (var j = 0; j < words.length; j++)
+      if (stemWord(words[j]) === terms[i]) return 1;
+  return 0;
+}
+function expandTokens(q) {
+  var toks = tokensOf(q), seen = {}, out = [];
+  toks.forEach(function (t) {
+    if (!seen[t]) { seen[t] = 1; out.push(t); }
+    synonymTerms(t).forEach(function (s) { if (!seen[s]) { seen[s] = 1; out.push(s); } });
+  });
+  return out;
+}
+function phraseMatches(phrase, qtoks) {
+  var pw = tokensOf(phrase);
+  if (!pw.length) return false;
+  return pw.every(function (w) {
+    return qtoks.some(function (t) { return wordMatch(t, w) || stemWord(t) === stemWord(w); });
+  });
+}
+var IGNORE = {};
+(M.ignoreTokens || []).forEach(function (w) { IGNORE[normalize(w)] = 1; });
+function isHealthRelated(q) {
+  var toks = expandTokens(q).filter(function (t) { return !IGNORE[t]; });
+  for (var i = 0; i < (M.healthWords || []).length; i++)
+    if (phraseMatches(M.healthWords[i], toks)) return true;
+  return false;
+}
+/* عبارة مفتاحية متغطية لو كل كلماتها المميزة متطابقة مستوى ≥2 */
+function keywordPhrasesCovered(phrases, distinctive) {
+  var covered = [];
+  (phrases || []).forEach(function (p) {
+    var pw = tokensOf(p).filter(function (w) { return !isGenericToken(w) && w.length > 1; });
+    if (!pw.length) return;
+    var ok = pw.every(function (w) {
+      return distinctive.some(function (t) { return matchLevel(t, [w]) >= 2; });
+    });
+    if (ok) covered.push({ phrase: p, words: pw });
+  });
+  return covered;
+}
+function phraseWords(phrases) {
+  var out = [];
+  (phrases || []).forEach(function (p) { out = out.concat(tokensOf(p)); });
+  return out;
+}
+function genericBonus(generic, words) {
+  var n = 0;
+  generic.forEach(function (t) { if (matchLevel(t, words) >= 2) n++; });
+  return Math.min(n, 2);
+}
+function seqIn(needle, hay) {
+  if (needle.length < 2) return false;
+  var h = " " + hay.join(" ") + " ";
+  return h.indexOf(" " + needle.join(" ") + " ") !== -1;
+}
+
+/* ================= نقاط الموضوعات والشائعات والأيام ================= */
+var MAIN_SHORT = M.mainShortTitles || {};
+function topicScoreDetail(t, q) {
+  var ct = contentTokens(q);
+  var titleWords = tokensOf(t.title), subWords = tokensOf(t.sub);
+  var catWords = tokensOf(MAIN_SHORT[t.cat] || t.cat), shortWords = tokensOf(t.short);
+  var kwPhrases = (t.keywords || []).concat((M.topicExtraKeywords || {})[t.title] || []);
+  var kwWords = phraseWords(kwPhrases);
+  var covered = keywordPhrasesCovered(kwPhrases, ct.distinctive);
+  var coveredStems = {};
+  covered.forEach(function (c) { c.words.forEach(function (w) { coveredStems[stemWord(w)] = 1; }); });
+  var score = 0, matched = 0;
+  ct.distinctive.forEach(function (tok) {
+    var best = 0;
+    var lt = matchLevel(tok, titleWords); if (lt) best = Math.max(best, [0, 8, 8, 10][lt]);
+    var ls = matchLevel(tok, subWords); if (ls) best = Math.max(best, [0, 7, 7, 9][ls]);
+    var lk = matchLevel(tok, kwWords); if (lk) best = Math.max(best, [0, 6, 7, 8][lk]);
+    var lc = matchLevel(tok, catWords); if (lc) best = Math.max(best, [0, 3, 3, 4][lc]);
+    var lh = matchLevel(tok, shortWords); if (lh) best = Math.max(best, [0, 2, 2, 3][lh]);
+    if (best > 0) { score += best; matched++; } else score -= 7;
+  });
+  if (ct.distinctive.length && matchLevel(ct.distinctive[0], titleWords) >= 2) score += 3;
+  score += genericBonus(ct.generic, titleWords.concat(subWords));
+  var bonus = 0;
+  covered.forEach(function (c) { if (c.words.length >= 2) bonus += 4; });
+  score += Math.min(bonus, 8);
+  var titleDistinctive = titleWords.filter(function (w) { return !isGenericToken(w); });
+  var subDistinctive = subWords.filter(function (w) { return !isGenericToken(w); });
+  var outside = ct.distinctive.filter(function (tok) {
+    return matchLevel(tok, titleWords.concat(subWords, kwWords)) === 0;
+  }).length;
+  if (titleDistinctive.length && outside === 0 &&
+      titleDistinctive.every(function (w) { return ct.distinctive.some(function (t) { return matchLevel(t, [w]) >= 2; }); }))
+    score += 30;
+  else if (subDistinctive.length && outside === 0 &&
+      subDistinctive.every(function (w) { return ct.distinctive.some(function (t) { return matchLevel(t, [w]) >= 2; }); }))
+    score += 18;
+  else if (seqIn(ct.distinctive, titleWords)) score += 8;
+  return { item: t, score: score, matched: matched };
+}
+function rumorScoreDetail(r, q) {
+  var ct = contentTokens(q);
+  var kwPhrases = r.keywords || [], kwWords = phraseWords(kwPhrases);
+  var rumorWords = tokensOf(r.rumor), catWords = tokensOf(r.cat);
+  var covered = keywordPhrasesCovered(kwPhrases, ct.distinctive);
+  var score = 0, matched = 0;
+  ct.distinctive.forEach(function (tok) {
+    var best = 0;
+    var lk = matchLevel(tok, kwWords); if (lk) best = Math.max(best, [0, 6, 7, 8][lk]);
+    var lr = matchLevel(tok, rumorWords); if (lr) best = Math.max(best, [0, 4, 5, 6][lr]);
+    var lc = matchLevel(tok, catWords); if (lc) best = Math.max(best, 3);
+    if (best > 0) { score += best; matched++; } else score -= 7;
+  });
+  score += genericBonus(ct.generic, rumorWords.concat(catWords));
+  var bonus = 0;
+  covered.forEach(function (c) { if (c.words.length >= 2) bonus += 4; });
+  if (seqIn(ct.distinctive, rumorWords)) bonus += 8;
+  score += Math.min(bonus, 10);
+  return { item: r, score: score, matched: matched };
+}
+function worldDayScoreDetail(w, q) {
+  var ct = contentTokens(q);
+  var nameWords = tokensOf(w.name);
+  var score = 0, matched = 0;
+  ct.distinctive.forEach(function (tok) {
+    var l = matchLevel(tok, nameWords);
+    if (l) { score += [0, 8, 8, 10][l]; matched++; } else score -= 7;
+  });
+  score += genericBonus(ct.generic, nameWords);
+  return { item: w, score: score, matched: matched };
+}
+function ranked(list, scorer, q, minScore) {
+  return list.map(function (x) { return scorer(x, q); })
+    .filter(function (r) { return r.score >= minScore && r.matched >= 1; })
+    .sort(function (a, b) { return b.score - a.score; });
+}
+/* إجابات نجم المعتمدة */
+function approvedMatch(q) {
+  var ct = contentTokens(q);
+  if (!ct.distinctive.length) return null;
+  var nq = normalize(q), best = null;
+  D.approvedAnswers.forEach(function (a) {
+    var words = tokensOf(a.question + " " + (a.keywords || ""));
+    var matched = 0;
+    ct.distinctive.forEach(function (tok) { if (matchLevel(tok, words) >= 2) matched++; });
+    if (!matched) return;
+    var ratio = matched / ct.distinctive.length;
+    if (ratio < 0.6) return;
+    var exact = normalize(a.question) === nq;
+    var qWords = contentTokens(a.question).distinctive;
+    var coverage = qWords.length
+      ? qWords.filter(function (w) { return ct.distinctive.some(function (t) { return matchLevel(t, [w]) >= 2; }); }).length / qWords.length
+      : 0;
+    var cand = { item: a, matched: matched, ratio: ratio, exact: exact, coverage: coverage,
+                 strong: exact || (matched >= 2 && ratio >= 0.75) };
+    if (!best ||
+        (cand.exact && !best.exact) ||
+        (cand.exact === best.exact && cand.ratio > best.ratio) ||
+        (cand.exact === best.exact && cand.ratio === best.ratio && cand.matched > best.matched) ||
+        (cand.exact === best.exact && cand.ratio === best.ratio && cand.matched === best.matched && cand.coverage > best.coverage))
+      best = cand;
+  });
+  return best;
+}
+
+/* ================= حملة 365 ================= */
+var CAMP = D.campaign;
+var CAMP_MESSAGES = [];
+CAMP.groups.forEach(function (g) { g.messages.forEach(function (m) { CAMP_MESSAGES.push(m); }); });
+var RULES = M.rules || {};
+function campMsgHtml(m) {
+  var prefix = (m.axis || "").trim() ? "<b>" + esc(m.axis) + "</b> — " : "";
+  return "<p>" + prefix + esc(m.whenLabel || "") + " — الأسبوع " + esc(m.week) +
+    "، اليوم " + esc(m.day) + " (" + esc(m.dateLabel || "") + ")</p><p>«" + esc(m.message) + "»</p>";
+}
+function campSourceHtml() { return (TPL.campaign && TPL.campaign.sourceHtml) || ""; }
+function campaignReply(q) {
+  var nq = normalize(q), ct = contentTokens(q);
+  var has365 = /(^|\s)365(\s|$)/.test(nq) || nq.indexOf("365") !== -1;
+  var campWord = /(حمله|رسائل|رسايل|رساله|محور|محاور)/.test(nq);
+  var context = has365 || (campWord && /(سلامه|365)/.test(nq)) || /(رسائل|رسايل|رساله) الحمله/.test(nq);
+  var months = CAMP.months || [];
+  var monthName = null, monthIdx = -1;
+  months.forEach(function (mn, i) { if (nq.indexOf(normalize(mn)) !== -1) { monthName = mn; monthIdx = i; } });
+  var quarterNum = null;
+  [["الاول", 1], ["الثاني", 2], ["الثالث", 3], ["الرابع", 4]].forEach(function (p) {
+    if (new RegExp("الربع " + p[0]).test(nq)) quarterNum = p[1];
+  });
+  /* تاريخ محدد: يوم + شهر */
+  var dayNum = null;
+  var dm = nq.match(/(?:^|\s)([0-9]{1,2})(?:\s|$)/);
+  if (dm && +dm[1] >= 1 && +dm[1] <= 31 && +dm[1] !== 365) dayNum = +dm[1];
+  if (context && dayNum && monthName) {
+    var found = CAMP_MESSAGES.filter(function (m) {
+      if (!m.isoDate) return false;
+      var p = m.isoDate.split("-");
+      return +p[2] === dayNum && +p[1] === monthIdx + 1;
+    });
+    if (found.length)
+      return { kind: "campaign", html: TPL.campaign.byDateIntroHtml + campMsgHtml(found[0]) + campSourceHtml() };
+    if (monthIdx >= 3 && monthIdx <= 8)
+      return { kind: "campaign", html: TPL.campaign.undatedQuarterHtml
+        .replace("{monthName}", esc(monthName)).replace("{dayNum}", dayNum) + campSourceHtml() };
+    return { kind: "campaign", html: TPL.campaign.noMessageOnDateHtml
+      .replace("{dayNum}", dayNum).replace("{monthName}", esc(monthName)) + campSourceHtml() };
+  }
+  /* أسبوع برقمه الترتيبي أو الرقمي */
+  var weekNum = null;
+  (M.campaignOrdinals || []).forEach(function (p) {
+    if (new RegExp("الاسبوع " + normalize(p[0]) + "(\\s|$)").test(nq)) weekNum = p[1];
+  });
+  var wm = nq.match(/الاسبوع ([0-9]{1,2})(\s|$)/);
+  if (wm) weekNum = +wm[1];
+  if (context && weekNum) {
+    var weekNames = RULES.campaignWeekNames || [];
+    var wname = weekNames[weekNum - 1];
+    var groups = CAMP.groups.filter(function (g) { return g.week === wname; });
+    if (quarterNum) groups = groups.filter(function (g) {
+      return g.quarter && normalize(g.quarter).indexOf(["الاول", "الثاني", "الثالث", "الرابع"][quarterNum - 1]) !== -1;
+    });
+    if (monthName) groups = groups.filter(function (g) { return g.month && g.month.indexOf(monthName) !== -1; });
+    if (groups.length) {
+      var html = groups.slice(0, 4).map(function (g) {
+        return "<p><b>" + esc(g.title) + "</b> — " + esc(g.whenLabel) + "، الأسبوع " + esc(g.week) +
+          (g.rangeLabel ? " (" + esc(g.rangeLabel) + ")" : "") + "، ودي رسائله الستة:</p>" +
+          g.messages.map(function (m) {
+            return "<p><b>اليوم " + esc(m.day) + " — " + esc(m.dateLabel || "") + ":</b> " + esc(m.message) + "</p>";
+          }).join("");
+      }).join("");
+      return { kind: "campaign", html: html + campSourceHtml() };
+    }
+  }
+  /* محور */
+  var axes = {}, axisList = [];
+  CAMP.groups.forEach(function (g) {
+    if (g.axis && !axes[g.axis]) { axes[g.axis] = 1; axisList.push(g.axis); }
+  });
+  var autoAxes = (RULES.campaignAutoAxes || []).map(normalize);
+  var bestAxis = null;
+  axisList.forEach(function (axis) {
+    var aw = tokensOf(axis).filter(function (w) {
+      return !isGenericToken(w) && stemWord(w) !== stemWord("سلامه") && w !== "المحور" && !/^(الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)$/.test(w);
+    });
+    if (!aw.length) return;
+    var matched = aw.filter(function (w) {
+      return ct.distinctive.some(function (t) { return matchLevel(t, [w]) >= 2; });
+    }).length;
+    var missing = aw.length - matched;
+    var strict = missing === 0 && matched >= 1;
+    var flexible = context && matched >= 2 && missing <= 1;
+    var isAuto = autoAxes.indexOf(normalize(axis).replace(/^المحور [^:]+:\s*/, "")) !== -1 ||
+      autoAxes.some(function (a) { return normalize(axis).indexOf(a) !== -1; });
+    var actionWord = /(مكافحه|نكافح|وقايه|منع|حمايه|سلامه)/.test(nq);
+    var ctxWord = (RULES.campaignContextWords || []).some(function (w) { return nq.indexOf(normalize(w)) !== -1; });
+    var genericHit = ct.generic.some(function (t) { return matchLevel(t, tokensOf(axis)) >= 2; });
+    var auto = isAuto && strict && (genericHit || actionWord || ctxWord || ct.distinctive.length <= aw.length + 1);
+    if (!(strict && (context || auto)) && !flexible) return;
+    var score = matched * 10 - missing * 3 + (genericHit ? 2 : 0);
+    if (!bestAxis || score > bestAxis.score) bestAxis = { axis: axis, score: score };
+  });
+  if (bestAxis) {
+    var agroups = CAMP.groups.filter(function (g) { return g.axis === bestAxis.axis; });
+    if (quarterNum) agroups = agroups.filter(function (g) {
+      return g.quarter && normalize(g.quarter).indexOf(["الاول", "الثاني", "الثالث", "الرابع"][quarterNum - 1]) !== -1;
+    }) || agroups;
+    var ahtml = "";
+    if (normalize(bestAxis.axis).indexOf("مكافحه العدوي") !== -1)
+      ahtml += TPL.campaign.infectionControlIntroHtml;
+    ahtml += agroups.slice(0, 4).map(function (g) {
+      return "<p><b>" + esc(g.title) + "</b> — " + esc(g.whenLabel) + "، الأسبوع " + esc(g.week) +
+        (g.rangeLabel ? " (" + esc(g.rangeLabel) + ")" : "") + "، ودي رسائله الستة:</p>" +
+        g.messages.map(function (m) {
+          return "<p><b>اليوم " + esc(m.day) + " — " + esc(m.dateLabel || "") + ":</b> " + esc(m.message) + "</p>";
+        }).join("");
+    }).join("");
+    return { kind: "campaign", html: ahtml + campSourceHtml() };
+  }
+  if (!context) return null;
+  /* بحث بمضمون الرسالة */
+  var stop = {};
+  (RULES.campaignSearchStopWords || []).forEach(function (w) { stop[normalize(w)] = 1; });
+  var qtoks = expandTokens(q).filter(function (t) { return t.length > 2 && !stop[t] && !isGenericToken(t); });
+  var scored = CAMP_MESSAGES.map(function (m) {
+    var mw = tokensOf(m.message + " " + (m.axis || "")).filter(function (w) { return w.length > 3; });
+    var seen = {}, pts = 0;
+    mw.forEach(function (w) {
+      var s = stemWord(w);
+      if (seen[s]) return; seen[s] = 1;
+      if (qtoks.some(function (t) { return wordMatch(t, w); })) pts++;
+    });
+    return { m: m, pts: pts };
+  }).filter(function (x) { return x.pts >= 3; })
+    .sort(function (a, b) { return b.pts - a.pts; }).slice(0, 3);
+  if (scored.length && ct.distinctive.length > 2)
+    return { kind: "campaign", html: TPL.campaign.closestMessagesIntroHtml +
+      scored.map(function (x) { return campMsgHtml(x.m); }).join("") + campSourceHtml() };
+  /* نظرة عامة على الحملة */
+  var quarters = {};
+  CAMP.groups.forEach(function (g) {
+    quarters[g.quarter] = quarters[g.quarter] || { msgs: 0, weeks: 0 };
+    quarters[g.quarter].msgs += g.messages.length; quarters[g.quarter].weeks++;
+  });
+  var qlines = Object.keys(quarters).map(function (qn) {
+    return "<p>• <b>" + esc(qn) + "</b>: " + quarters[qn].msgs + " رسالة في " + quarters[qn].weeks + " أسبوع</p>";
+  }).join("");
+  return { kind: "campaign", html: TPL.campaign.overviewHtml
+    .replace("{groupCount}", CAMP.groups.length)
+    .replace(/\{quarterLines:[^}]*\}/, qlines) + campSourceHtml() };
+}
+
+/* ================= ردود نجم ================= */
+function chipsHtml(titles) {
+  return "<p>" + titles.map(function (t) {
+    return '<button type="button" class="chip" data-suggest-q="' + esc(t) + '">' + esc(t) + "</button>";
+  }).join(" ") + "</p>";
+}
+function topicReplyHtml(t) {
+  var signsLabel = "العلامات والأعراض";
+  if (t.cat === "مبادرات رئاسية وحملات توعوية") signsLabel = "مين يستفيد";
+  if (/تطعيمات الأطفال|البطاقة الصحية/.test(t.sub + " " + t.title)) signsLabel = "الجدول من الولادة";
+  return "<p><b>" + esc(t.title) + "</b></p><p>(" + esc(MAIN_SHORT[t.cat] || t.cat) + " ← " + esc(t.sub) + ")</p>" +
+    "<p>" + esc(t.what) + "</p>" +
+    (t.signs ? "<p><b>" + signsLabel + ":</b> " + esc(t.signs) + "</p>" : "") +
+    (t.prevent ? "<p><b>" + (t.cat === "مبادرات رئاسية وحملات توعوية" ? "ازاي تستفيد؟" : "الوقاية والعادات الصحية") + ":</b> " + esc(t.prevent) + "</p>" : "") +
+    (t.care ? "<p><b>راجع طبيب أو وحدة صحية لو:</b> " + esc(t.care) + "</p>" : "") +
+    sourceDetails(t.sourceName, t.sourceUrl);
+}
+function rumorReplyHtml(r) {
+  return '<p class="verdict-line">' + esc(r.verdictLabel) + "</p>" +
+    "<p>عن: «" + esc(r.rumor) + "»</p>" +
+    "<p><b>الحقيقة:</b> " + esc(r.truth) + "</p>" +
+    "<p><b>اعمل إيه؟</b> " + esc(r.action) + "</p>" +
+    sourceDetails(r.sourceName, r.sourceUrl);
+}
+function approvedReplyHtml(a) {
+  return "<p>" + nl2br(a.answer) + "</p>" + sourceDetails(a.sourceName, a.sourceUrl);
+}
+function mainTopicReply(q) {
+  var ct = contentTokens(q);
+  if (ct.distinctive.length < 1 || ct.distinctive.length > 3) return null;
+  var best = null;
+  D.sections.filter(function (s) { return s.kind === "main"; }).forEach(function (s) {
+    var nameWords = tokensOf(s.shortTitle);
+    var nameDistinctive = nameWords.filter(function (w) { return !isGenericToken(w); });
+    var matched = ct.distinctive.filter(function (t) { return matchLevel(t, nameWords) >= 2; }).length;
+    if (matched !== ct.distinctive.length) return;
+    var extra = nameDistinctive.filter(function (w) {
+      return !ct.distinctive.some(function (t) { return matchLevel(t, [w]) >= 2; });
+    }).length;
+    var score = matched * 10 - extra * 2;
+    if (score >= 8 && (!best || score > best.score)) best = { s: s, score: score };
+  });
+  if (!best) return null;
+  return { kind: "main-topic", html:
+    "<p><b>" + esc(best.s.shortTitle) + "</b> ده قسم رئيسي في الموضوعات الصحية، ومتفرع منه " +
+    best.s.subtopics.length + " موضوع فرعي. دوس على أي واحد وأشرحه لك:</p>" +
+    chipsHtml(best.s.subtopics) +
+    "<p>وهتلاقيهم مرتبين في قسم <b>الموضوعات الصحية ← " + esc(best.s.shortTitle) + "</b>.</p>" };
+}
+/* ================= مزامنة إجابات نجم أونلاين (اختيارية) =================
+   نجم بيشتغل أوفلاين بالإجابات المضمّنة. لو النت موجود، التطبيق بيجيب
+   answers.json من المستودع العام، يدمج الجديد/المعدّل، ويحفظه محليًا.
+   أي فشل في الجلب بيعدّي بصمت والتطبيق يكمل بالإجابات المحلية. */
+var NIGM_SYNC = {
+  answersUrl: "https://raw.githubusercontent.com/mrnageb1999-bot/nigm-health-data/main/answers.json",
+  /* قناة إرسال الأسئلة المجهولة: نموذج Google Forms عام في حساب محمود،
+     بيستقبل نص السؤال بس (من غير أي بيانات شخصية) والردود بتتجمع في
+     جدول مرتبط للمراجعة. مفيش أي سر أو توكن في التطبيق. */
+  unknownEndpoint: "https://docs.google.com/forms/d/e/1FAIpQLSe__eNhBV-ojizvWj3n5KKOorU1JxbOnjg6DSpBcgD_ZZSVrw/formResponse",
+  unknownField: "entry.476339695",
+  cacheKey: "nigm_answers_cache",
+  unknownKey: "nigm_unknown_questions"
+};
+function validAnswer(a) {
+  return a && typeof a.question === "string" && a.question.trim() &&
+    typeof a.answer === "string" && a.answer.trim();
+}
+function mergeAnswers(list) {
+  var added = 0, updated = 0;
+  (list || []).forEach(function (a) {
+    if (!validAnswer(a)) return;
+    var nq = normalize(a.question), idx = -1;
+    D.approvedAnswers.forEach(function (x, i) { if (normalize(x.question) === nq) idx = i; });
+    var clean = { question: a.question, answer: a.answer, keywords: a.keywords || "",
+                  sourceName: a.sourceName || "", sourceUrl: a.sourceUrl || "" };
+    if (idx >= 0) { D.approvedAnswers[idx] = clean; updated++; }
+    else { D.approvedAnswers.push(clean); added++; }
+  });
+  return { added: added, updated: updated, total: D.approvedAnswers.length };
+}
+function loadCachedAnswers() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    var raw = localStorage.getItem(NIGM_SYNC.cacheKey);
+    if (!raw) return null;
+    var doc = JSON.parse(raw);
+    if (doc && Array.isArray(doc.answers)) { mergeAnswers(doc.answers); return doc; }
+  } catch (e) { /* كاش تالف: نكمل بالمضمّن */ }
+  return null;
+}
+var cachedAnswersDoc = loadCachedAnswers();
+function syncAnswersOnline(fetchFn) {
+  var f = fetchFn || (typeof fetch !== "undefined" ? fetch : null);
+  if (!f || !NIGM_SYNC.answersUrl) return Promise.resolve({ ok: false, reason: "no-fetch" });
+  var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 8000) : null;
+  /* كسر كاش HTTP: raw.githubusercontent بيبعت Cache-Control: max-age=300،
+     وبعض نسخ WebView بتتجاهل cache:"no-cache" — باراميتر متغير يضمن أحدث نسخة */
+  var url = NIGM_SYNC.answersUrl + (NIGM_SYNC.answersUrl.indexOf("?") === -1 ? "?" : "&") +
+    "t=" + Date.now();
+  return f(url, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" })
+    .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+    .then(function (doc) {
+      if (timer) clearTimeout(timer);
+      if (!doc || !Array.isArray(doc.answers)) return { ok: false, reason: "bad-doc" };
+      var res = mergeAnswers(doc.answers);
+      try {
+        if (typeof localStorage !== "undefined")
+          localStorage.setItem(NIGM_SYNC.cacheKey, JSON.stringify(doc));
+      } catch (e) { /* الحفظ المحلي اختياري */ }
+      return { ok: true, version: doc.version || null, added: res.added,
+               updated: res.updated, total: res.total };
+    })
+    .catch(function (e) {
+      if (timer) clearTimeout(timer);
+      return { ok: false, reason: String(e && e.message || e) };
+    });
+}
+function readUnknownQueue() {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    return JSON.parse(localStorage.getItem(NIGM_SYNC.unknownKey) || "[]");
+  } catch (e) { return []; }
+}
+function writeUnknownQueue(arr) {
+  try {
+    if (typeof localStorage !== "undefined")
+      localStorage.setItem(NIGM_SYNC.unknownKey, JSON.stringify(arr));
+  } catch (e) { /* اختياري */ }
+}
+function flushUnknownQuestions(fetchFn) {
+  var queue = readUnknownQueue().filter(function (x) { return !x.sent; });
+  if (!NIGM_SYNC.unknownEndpoint)
+    return Promise.resolve({ ok: false, reason: "no-endpoint", queued: queue.length });
+  var f = fetchFn || (typeof fetch !== "undefined" ? fetch : null);
+  if (!f) return Promise.resolve({ ok: false, reason: "no-fetch", queued: queue.length });
+  if (!queue.length) return Promise.resolve({ ok: true, sent: 0, queued: 0 });
+  /* كل سؤال بيتبعت لوحده لنموذج Google Forms (نص السؤال بس).
+     no-cors لأن النموذج ما بيرجعش CORS: النجاح = مفيش خطأ شبكة.
+     اللي يفشل يفضل في الطابور ويتعاد إرساله المرة الجاية،
+     واللي نجح بيتعلّم sent فما بيتبعتش مرتين. */
+  var sentCount = 0, failed = 0;
+  var chain = Promise.resolve();
+  queue.forEach(function (item) {
+    chain = chain.then(function () {
+      var body = NIGM_SYNC.unknownField + "=" + encodeURIComponent(item.question || "");
+      return f(NIGM_SYNC.unknownEndpoint, {
+          method: "POST", mode: "no-cors",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: body
+        })
+        .then(function () {
+          var all = readUnknownQueue();
+          all.forEach(function (x) {
+            if (x.normalized === item.normalized && !x.sent) {
+              x.sent = true; x.sentAt = new Date().toISOString();
+            }
+          });
+          writeUnknownQueue(all);
+          sentCount++;
+        })
+        .catch(function () { failed++; });
+    });
+  });
+  return chain.then(function () {
+    return { ok: failed === 0, sent: sentCount, queued: failed };
+  });
+}
+var lastSyncAt = 0, syncInFlight = null;
+function syncOnline(force) {
+  /* منع التكرار: مزامنة واحدة شغالة، ومش أكتر من مرة كل دقيقة إلا لو force */
+  if (syncInFlight) return syncInFlight;
+  if (!force && Date.now() - lastSyncAt < 60000)
+    return Promise.resolve({ answers: { ok: false, reason: "throttled" }, unknown: null });
+  lastSyncAt = Date.now();
+  syncInFlight = syncAnswersOnline().then(function (r) {
+    return flushUnknownQuestions().then(function (u) { return { answers: r, unknown: u }; });
+  }).then(function (res) { syncInFlight = null; return res; },
+          function (e) { syncInFlight = null; throw e; });
+  return syncInFlight;
+}
+function saveUnknownQuestion(q) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    var key = "nigm_unknown_questions";
+    var arr = JSON.parse(localStorage.getItem(key) || "[]");
+    var nq = normalize(q), found = null;
+    arr.forEach(function (x) { if (x.normalized === nq) found = x; });
+    if (found) { found.count = (found.count || 1) + 1; found.lastAt = new Date().toISOString(); }
+    else arr.push({ question: q, normalized: nq, count: 1, at: new Date().toISOString(), sent: false });
+    localStorage.setItem(key, JSON.stringify(arr));
+  } catch (e) { /* الحفظ المحلي اختياري */ }
+  flushUnknownQuestions();
+}
+function nigmReply(q) {
+  var nq = normalize(q), ct = contentTokens(q);
+  /* 1) طوارئ */
+  for (var i = 0; i < (M.emergencyWords || []).length; i++)
+    if (nq.indexOf(normalize(M.emergencyWords[i])) !== -1)
+      return { kind: "emergency", html: TPL.emergencyHtml };
+  /* 2) تحية قصيرة */
+  if (tokensOf(q).length <= 4 && /^(سلام|اهلا|هاي|مرحبا|صباح|مساء|ازيك|عامل ايه|اخبارك)/.test(nq))
+    return { kind: "greeting", html: TPL.greetingHtml };
+  var approved = approvedMatch(q);
+  /* 3) يوم عالمي بعلامة صريحة */
+  var worldExplicit = /(يوم عالمي|اليوم العالمي|اسبوع عالمي|الاسبوع العالمي|يوم دولي|اليوم الدولي|شهر التوعيه|امتي اليوم|امتي الاسبوع|تاريخ اليوم|معاد اليوم|يوم ايه|اسبوع ايه)/.test(nq);
+  var worldRanked = ranked(D.worldDays, worldDayScoreDetail, q, 0);
+  function worldHtml(w) {
+    return "<p><b>" + esc(w.name) + "</b></p><p><b>معاده:</b> " + esc(w.date) + " (شهر " + esc(w.month) + ")</p>" +
+      "<p><b>هدفه:</b> " + esc(w.about) + "</p>" +
+      "<p>هتلاقيه في قسم <b>الموضوعات الصحية ← الأيام العالمية</b> مع باقي أيام وأسابيع التوعية بتواريخها، ولو عايز شرح الموضوع نفسه اسألني عنه.</p>" +
+      sourceDetails("منظمة الصحة العالمية — حملات وأيام الصحة العالمية، ووزارة الصحة والسكان المصرية", null);
+  }
+  if (worldExplicit && worldRanked.length && worldRanked[0].score >= 8)
+    return { kind: "world-day", html: worldHtml(worldRanked[0].item) };
+  /* 4) حملة 365 */
+  var camp = campaignReply(q);
+  if (camp) return camp;
+  /* إجابة معتمدة قوية تتقدم على اليوم العالمي غير الصريح والثابت */
+  if (approved && approved.strong)
+    return { kind: "approved", html: approvedReplyHtml(approved.item) };
+  /* 5) يوم عالمي من غير علامة */
+  if (worldRanked.length && worldRanked[0].score >= 21)
+    return { kind: "world-day", html: worldHtml(worldRanked[0].item) };
+  /* 6) قسم رئيسي */
+  var main = mainTopicReply(q);
+  if (main) return main;
+  /* 7) موضوع أو شائعة حسب صيغة السؤال */
+  var topicsRanked = ranked(D.topics, topicScoreDetail, q, 7);
+  var rumorsRanked = ranked(D.rumors, rumorScoreDetail, q, 7);
+  var infoIntent = /(اهميه|فايده|اعراض|علامات|ازاي|امتي|ايه|وقايه|اقي|احمي|جدول|مواعيد)/.test(nq);
+  var claimIntent = /(بيسبب|يسبب|بيعالج|يعالج|تتعالج|سمعت|بيقولوا|صح ولا|بينتقل|بيتنقل|اخف من|يغني|اوقف|مجرد ورقه)/.test(nq);
+  var topTopic = topicsRanked[0] || null, topRumor = rumorsRanked[0] || null;
+  if (claimIntent && topRumor && topRumor.score >= 8 && (!topTopic || topTopic.score < topRumor.score + 10))
+    return { kind: "rumor", html: rumorReplyHtml(topRumor.item) };
+  if (topTopic && (infoIntent || !topRumor || topTopic.score >= topRumor.score)) {
+    var second = topicsRanked[1];
+    if (second && topTopic.score - second.score <= 2 && !infoIntent) {
+      var near = topicsRanked.filter(function (r) { return topTopic.score - r.score <= 6; }).slice(0, 4);
+      var titles = [];
+      near.forEach(function (r) { if (titles.indexOf(r.item.title) === -1) titles.push(r.item.title); });
+      if (titles.length > 1)
+        return { kind: "ambiguous", html:
+          "<p>سؤالك ممكن يقصد أكتر من موضوع موثق عندي، ومش عايز أجاوبك عن حاجة غير اللي تقصدها. اختار الأقرب لسؤالك:</p>" +
+          chipsHtml(titles) +
+          "<p>أو اكتب سؤالك بكلمة مميزة أكتر، زي اسم المرض أو الموضوع بالظبط.</p>" };
+    }
+    return { kind: "topic", html: topicReplyHtml(topTopic.item) };
+  }
+  if (topRumor) return { kind: "rumor", html: rumorReplyHtml(topRumor.item) };
+  if (topTopic) return { kind: "topic", html: topicReplyHtml(topTopic.item) };
+  /* أي إجابة معتمدة تكفي لو الثابت معندوش رد */
+  if (approved) return { kind: "approved", html: approvedReplyHtml(approved.item) };
+  /* 10) بلا كلمات مميزة */
+  if (!ct.distinctive.length) return { kind: "unclear", html: TPL.unclearHtml };
+  /* 11) صحي مجهول: من غير تخمين، حفظ محلي، توجيه للخطوط */
+  if (isHealthRelated(q)) {
+    saveUnknownQuestion(q);
+    var nearTopics = ranked(D.topics, topicScoreDetail, q, 1).slice(0, 3);
+    var sugg = "";
+    if (nearTopics.length) {
+      var tt = [];
+      nearTopics.forEach(function (r) { if (tt.indexOf(r.item.title) === -1) tt.push(r.item.title); });
+      sugg = "<p>أقرب موضوعات موثقة عندي لسؤالك، دوس على أي واحد وأشرحه لك:</p>" + chipsHtml(tt);
+    }
+    var note = NIGM_SYNC.unknownEndpoint
+      ? "سؤالك اتسجل وهيتبعت للمراجعة عشان نضيف إجابته الموثقة، من غير أي بيانات شخصية."
+      : "سؤالك اتحفظ على جهازك بس، من غير ما يتبعت لأي مكان.";
+    return { kind: "unknown-health", html: TPL.unknownHealthHtml.replace("{suggestionsHtml}", sugg) +
+      '<p class="recorded-note">' + note + "</p>" };
+  }
+  /* 12) برّه الصحة */
+  return { kind: "refused", html: TPL.refusedHtml };
+}
+
+/* ================= الواجهة ================= */
+var state = {
+  view: "home",
+  topics: { level: "sections", section: null, card: null, query: "", month: "الكل",
+            campQuery: "", openSubs: {}, openWeeks: {} },
+  rumors: { query: "", cat: "الكل", openId: null }
+};
+function $(id) { return document.getElementById(id); }
+/* ---------- حركات الواجهة (خفيفة، transform/opacity بس) ---------- */
+var REDUCED_MOTION = typeof window !== "undefined" && window.matchMedia &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function animateCount(el, target) {
+  if (!el || isNaN(target)) return;
+  if (REDUCED_MOTION || !window.requestAnimationFrame) { el.textContent = target; return; }
+  var dur = 750, t0 = null;
+  function step(ts) {
+    if (!t0) t0 = ts;
+    var p = Math.min((ts - t0) / dur, 1);
+    var eased = 1 - Math.pow(1 - p, 3); /* easeOutCubic */
+    el.textContent = Math.round(target * eased);
+    if (p < 1) window.requestAnimationFrame(step);
+  }
+  window.requestAnimationFrame(step);
+}
+function runCounters() {
+  var view = $("view"); if (!view) return;
+  var nums = view.querySelectorAll(".hot-num[data-count],.count-num[data-count]");
+  for (var i = 0; i < nums.length; i++)
+    animateCount(nums[i], parseInt(nums[i].getAttribute("data-count"), 10));
+}
+var viewEnterTimer = null;
+function animateView() {
+  var view = $("view"); if (!view) return;
+  view.classList.remove("view-enter");
+  void view.offsetWidth; /* إعادة تشغيل الحركة */
+  view.classList.add("view-enter");
+  runCounters();
+  /* نشيل الكلاس بعد ما الحركة تخلص عشان إعادة الرسم (بحث/فلترة) ما تعيدهاش */
+  clearTimeout(viewEnterTimer);
+  viewEnterTimer = setTimeout(function () { view.classList.remove("view-enter"); }, 1100);
+}
+var toastTimer = null;
+function toast(msg) {
+  var t = $("toast"); if (!t) return;
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.remove("show"); }, 2400);
+}
+function copyText(text, btn, doneLabel) {
+  function done() {
+    toast(doneLabel || "اتنسخ، جاهز للنشر");
+    if (btn) {
+      var old = btn.textContent;
+      btn.textContent = doneLabel || "اتنسخ، جاهز للنشر";
+      btn.classList.add("done");
+      setTimeout(function () { btn.textContent = old; btn.classList.remove("done"); }, 2200);
+    }
+  }
+  function fallback() {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta); done();
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
+}
+var PHONE_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.37 1.9.72 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.35 1.85.59 2.81.72A2 2 0 0 1 22 16.92z"/></svg>';
+function backHomeBtn() {
+  return '<button type="button" class="back-home" data-nav="home" aria-label="رجوع للصفحة الرئيسية">→ رجوع للصفحة الرئيسية</button>';
+}
+function renderHome() {
+  var h = UI.hero;
+  $("view").innerHTML =
+    '<div class="brand"><img src="assets/nigm-logo.jpg" alt="لوجو نجم الصحة">' +
+    '<div><div class="brand-name">نجم الصحة</div><div class="brand-tag">اتأكد قبل ما تنشرها</div></div></div>' +
+    '<div class="hero-questions"><h1>عايز تعرف عن <span class="gold">موضوع صحي؟</span></h1>' +
+    '<h2>سمعت شائعة صحية؟ <span class="gold">اتأكد قبل ما تنشرها</span></h2></div>' +
+    '<div class="tiles" role="group" aria-label="' + esc(h.tilesGroupLabel) + '">' +
+    '<button type="button" class="tile topics" data-nav="topics"><span class="tile-num">١</span>' +
+    "<h3>" + esc(h.topicsTile.title) + "</h3><p>" + esc(h.topicsTile.description) + "</p>" +
+    '<span class="tile-open">افتح الموضوعات الصحية ←</span></button>' +
+    '<button type="button" class="tile rumors" data-nav="rumors"><span class="tile-num">٢</span>' +
+    "<h3>" + esc(h.rumorsTile.title) + "</h3><p>" + esc(h.rumorsTile.description) + "</p>" +
+    '<span class="tile-open">افتح الرد على الشائعات ←</span></button></div>' +
+    '<div class="hotlines" role="group" aria-label="' + esc(h.hotlinesGroupLabel) + '">' +
+    h.hotlines.map(function (x) {
+      return '<a class="hotline" href="' + esc(x.href) + '" aria-label="' + esc(x.ariaLabel) + '">' +
+        '<span class="phone-ico">' + PHONE_SVG + '</span><span><span class="hot-num" data-count="' + esc(x.number) + '">' + esc(x.number) +
+        '</span><br><span class="hot-label">' + esc(x.label) + "</span></span></a>";
+    }).join("") + "</div>" +
+    '<div class="sources-line"><div class="sources-label">' + esc(h.sourcesLabel) + '</div><div class="sources-row">' +
+    '<span class="source-item"><img src="assets/ministry-logo.jpg" alt="شعار وزارة الصحة والسكان المصرية">وزارة الصحة والسكان المصرية</span>' +
+    '<span class="source-item"><img src="assets/who-logo.svg" alt="شعار منظمة الصحة العالمية">منظمة الصحة العالمية</span>' +
+    "</div></div>" +
+    '<p class="footer-note">' + esc(UI.footer) + "</p>";
+}
+/* ---------- الموضوعات ---------- */
+function sectionCards(s) { return D.topics.filter(function (t) { return t.cat === s.title; }); }
+function topicCardBtn(t, idx) {
+  return '<button type="button" class="card topic-card-btn" data-topic="' + idx + '">' +
+    "<h3>" + esc(t.title) + "</h3><p class=\"muted\">" + esc(t.short) + "</p>" +
+    '<span class="open-link">اقرأ الموضوع والمصدر ←</span></button>';
+}
+function renderTopics() {
+  var tp = UI.topicsPanel, st = state.topics, html = backHomeBtn();
+  if (st.level === "card" && st.card) {
+    var t = st.card;
+    var d = tp.topicDetail;
+    var signsLabel = t.cat === "مبادرات رئاسية وحملات توعوية" ? d.signsLabelInitiatives
+      : (/تطعيمات الأطفال|البطاقة الصحية/.test(t.sub + " " + t.title) ? d.signsLabelChildVaccines : d.signsLabelDefault);
+    var preventLabel = t.cat === "مبادرات رئاسية وحملات توعوية" ? d.preventLabelInitiatives : d.preventLabelDefault;
+    var careLabel = t.cat === "مبادرات رئاسية وحملات توعوية" ? d.careLabelInitiatives : d.careLabelDefault;
+    html += '<br><button type="button" class="back-level" data-topics-back>→ رجوع</button>' +
+      '<article class="card"><span class="badge">' + esc(MAIN_SHORT[t.cat] || t.cat) + " ← " + esc(t.sub) + "</span>" +
+      '<h2 class="page-title">' + esc(t.title) + '</h2><p class="muted">' + esc(t.short) + "</p>" +
+      '<div class="detail-block"><p>' + esc(t.what) + "</p></div>" +
+      (t.signs ? '<div class="detail-block"><div class="detail-label">' + esc(signsLabel) + "</div><p>" + esc(t.signs) + "</p></div>" : "") +
+      (t.prevent ? '<div class="detail-block"><div class="detail-label">' + esc(preventLabel) + "</div><p>" + esc(t.prevent) + "</p></div>" : "") +
+      (t.care ? '<div class="detail-block"><div class="detail-label">' + esc(careLabel) + "</div><p>" + esc(t.care) + "</p></div>" : "") +
+      sourceDetails(t.sourceName, t.sourceUrl) +
+      '<button type="button" class="copy-btn" data-copy-topic="' + D.topics.indexOf(t) + '">' + esc(d.copyButton) + "</button></article>";
+  } else if (st.level === "world") {
+    html += '<br><button type="button" class="back-level" data-topics-back>' + esc(tp.backToMain) + "</button>" +
+      '<h2 class="page-title">' + esc(tp.worldTitle) + '</h2><p class="page-sub">' + esc(tp.worldNote) + "</p>" +
+      '<span class="badge">' + D.worldDays.length + ' يوم وأسبوع</span>' +
+      '<div class="chips" role="group" aria-label="' + esc(tp.worldFilterGroupLabel) + '">' +
+      D.worldDayMonths.map(function (mn) {
+        return '<button type="button" class="chip' + (st.month === mn ? " active" : "") + '" data-month="' + esc(mn) + '">' + esc(mn) + "</button>";
+      }).join("") + "</div>" +
+      D.worldDays.filter(function (w) { return st.month === "الكل" || w.month === st.month; })
+        .map(function (w) {
+          return '<article class="card world-card"><h3>' + esc(w.name) + '</h3>' +
+            '<p class="world-date">' + esc(w.date) + " · شهر " + esc(w.month) + "</p><p>" + esc(w.about) + "</p>" +
+            '<button type="button" class="chip" data-ask-nigm="' + esc(tp.worldAskTemplate.replace("{name}", w.name)) + '">' + esc(tp.worldCardOpen) + "</button></article>";
+        }).join("");
+  } else if (st.level === "campaign") {
+    html += renderCampaign(tp);
+  } else if (st.level === "section" && st.section) {
+    var s = st.section;
+    html += '<br><button type="button" class="back-level" data-topics-back>' + esc(tp.backToMain) + "</button>" +
+      '<h2 class="page-title">' + esc(s.number) + " · " + esc(s.shortTitle) + "</h2>";
+    if (s.kind === "emerging") {
+      html += '<p class="page-sub">' + esc(tp.emergingNote) + '</p><div class="empty-note">' + esc(tp.emergingEmpty) + "</div>";
+    } else {
+      var cards = sectionCards(s);
+      html += '<p class="page-sub">' + esc(tp.mainStructureNoteTemplate
+        .replace("{subCount}", s.subtopics.length).replace("{cardCount}", cards.length)) + "</p>";
+      if (s.title === "مبادرات رئاسية وحملات توعوية")
+        html += '<article class="card"><span class="badge">مكتملة: <span class="count-num" data-count="306">306</span> من <span class="count-num" data-count="306">306</span> رسالة</span>' +
+          "<h3>حملة 365 يوم سلامة</h3><p class=\"muted\">رسائل سلامة المريض اليومية، يومية ما عدا الجمعة (51 أسبوع × 6)، متقسمة مجموعات أسبوعية وكل رسالة ليها زر نسخ.</p>" +
+          '<button type="button" class="copy-btn" data-open-campaign>' + esc(tp.campaignCardOpen) + "</button></article>";
+      s.subtopics.forEach(function (sub) {
+        var subCards = cards.filter(function (t) { return t.sub === sub; });
+        var open = !!st.openSubs[sub];
+        html += '<div class="subtopic"><button type="button" data-sub="' + esc(sub) + '" aria-expanded="' + open + '">' +
+          "<span>" + esc(sub) + '</span><span class="badge">' + subCards.length + " بطاقة " + (open ? "↑" : "↓") + "</span></button>";
+        if (open)
+          html += '<div class="sub-cards">' + subCards.map(function (t) { return topicCardBtn(t, D.topics.indexOf(t)); }).join("") + "</div>";
+        html += "</div>";
+      });
+    }
+  } else {
+    html += '<h2 class="page-title">' + esc(tp.heading) + "</h2>" +
+      '<div class="search-box"><input id="topics-search" type="search" aria-label="' + esc(tp.searchAriaLabel) +
+      '" placeholder="' + esc(tp.searchPlaceholder) + '" value="' + esc(st.query) + '"></div>';
+    if (st.query.trim()) {
+      var res = ranked(D.topics, topicScoreDetail, st.query, 3);
+      /* بحث نصي بسيط كمان عشان الكلمات الجزئية */
+      var nq = normalize(st.query);
+      D.topics.forEach(function (t) {
+        if (res.some(function (r) { return r.item === t; })) return;
+        if (normalize(t.title + " " + t.sub + " " + t.short).indexOf(nq) !== -1)
+          res.push({ item: t, score: 3, matched: 1 });
+      });
+      html += '<h3 class="page-title" style="font-size:22px">' + esc(tp.searchResultsTitleTemplate.replace("{query}", st.query)) + "</h3>" +
+        (res.length
+          ? '<p class="count-line">' + esc(tp.searchResultsCountTemplate.replace("{count}", res.length)) + "</p>" +
+            res.map(function (r) { return topicCardBtn(r.item, D.topics.indexOf(r.item)); }).join("")
+          : '<div class="empty-note">' + esc(tp.searchNoResults) + "</div>");
+    } else {
+      html += '<div role="group" aria-label="' + esc(tp.mainTilesGroupLabel) + '">' +
+        D.sections.map(function (s, i) {
+          var meta, openLabel;
+          if (s.kind === "world-days") {
+            meta = tp.worldTile.metaTemplate.replace("{count}", D.worldDays.length);
+            openLabel = tp.worldCardOpen.replace("اسأل نجم عن اليوم ده", "افتح الأيام العالمية");
+          } else if (s.kind === "emerging") {
+            meta = tp.emergingTile.metaEmpty; openLabel = tp.emergingTile.open;
+          } else {
+            meta = tp.mainTileMetaTemplate.replace("{subCount}", s.subtopics.length)
+              .replace("{cardCount}", sectionCards(s).length);
+            openLabel = tp.mainTileOpen;
+          }
+          return '<button type="button" class="card section-tile" data-section="' + i + '">' +
+            '<span class="sec-head"><span class="sec-num">' + esc(s.number) + "</span><span>" +
+            "<h3>" + esc(s.shortTitle) + '</h3><span class="muted">' + esc(meta) + "</span><br>" +
+            '<span class="open-link">' + esc(openLabel) + "</span></span></span></button>";
+        }).join("") + "</div>";
+    }
+  }
+  html += "<br>" + backHomeBtn();
+  $("view").innerHTML = html;
+  var si = $("topics-search");
+  if (si) si.addEventListener("input", function () {
+    state.topics.query = si.value;
+    var pos = si.selectionStart;
+    renderTopics();
+    var ni = $("topics-search");
+    if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} }
+  });
+}
+function renderCampaign(tp) {
+  var c = tp.campaign, st = state.topics;
+  var q = st.campQuery.trim();
+  var groups = CAMP.groups;
+  var matchCount = CAMP_MESSAGES.length;
+  if (q) {
+    var nq = normalize(q);
+    groups = CAMP.groups.map(function (g) {
+      var msgs = g.messages.filter(function (m) {
+        return normalize([m.message, m.axis, m.quarter, m.month, m.week, m.day, m.dateLabel, m.whenLabel].join(" ")).indexOf(nq) !== -1 ||
+          tokensOf(q).every(function (tok) {
+            return matchLevel(tok, tokensOf(m.message + " " + m.axis + " " + m.quarter + " " + m.month)) >= 2;
+          });
+      });
+      return { g: g, msgs: msgs };
+    }).filter(function (x) { return x.msgs.length; });
+    matchCount = groups.reduce(function (a, x) { return a + x.msgs.length; }, 0);
+  }
+  var html = '<br><button type="button" class="back-level" data-topics-back>' + esc(c.backToInitiatives) + "</button>" +
+    '<h2 class="page-title">' + esc(c.title) + '</h2><p class="page-sub">' + esc(c.note) + "</p>" +
+    '<div class="progress-note"><span class="badge">مكتملة: <span class="count-num" data-count="306">306</span> من <span class="count-num" data-count="306">306</span> رسالة</span><p>' +
+    esc(c.progressTemplate.replace(/\{count\}/g, "306")) + "</p></div>" +
+    '<div class="search-box"><input id="camp-search" type="search" aria-label="' + esc(c.searchAriaLabel) +
+    '" placeholder="' + esc(c.searchPlaceholder) + '" value="' + esc(st.campQuery) + '"></div>' +
+    '<p class="count-line">' + (q
+      ? (matchCount ? esc(c.countSearchTemplate.replace("{count}", matchCount).replace("{groupCount}", groups.length))
+                    : esc(c.countNoResultsTemplate.replace("{count}", "306")))
+      : esc(c.countAllTemplate.replace(/\{count\}/g, "306").replace("{groupCount}", CAMP.groups.length))) + "</p>";
+  var list = q ? groups : CAMP.groups.map(function (g) { return { g: g, msgs: g.messages }; });
+  html += list.map(function (x, gi) {
+    var g = x.g, key = g.quarter + "|" + g.month + "|" + g.week + "|" + g.axis;
+    var open = q ? true : !!st.openWeeks[key];
+    return '<div class="week-group"><button type="button" data-week="' + esc(key) + '" aria-expanded="' + open + '">' +
+      '<span><span class="wg-title">' + esc(g.title) + '</span><br><span class="wg-meta">' +
+      esc(g.whenLabel) + " · الأسبوع " + esc(g.week) + (g.rangeLabel ? " · " + esc(g.rangeLabel) : "") +
+      '</span></span><span class="badge">' + x.msgs.length + " رسالة " + (open ? "↑" : "↓") + "</span></button>" +
+      (open ? '<div class="wg-body">' + x.msgs.map(function (m) {
+        return '<article class="msg-card"><div class="msg-meta">اليوم ' + esc(m.day) + " — " + esc(m.dateLabel || "") +
+          "</div><p>" + esc(m.message) + '</p><button type="button" class="copy-btn" data-copy-camp="' +
+          CAMP_MESSAGES.indexOf(m) + '">' + esc(c.copyButton) + "</button></article>";
+      }).join("") + "</div>" : "") + "</div>";
+  }).join("");
+  if (q && !matchCount) html += '<div class="empty-note">' + esc(c.emptySearchTemplate.replace(/\{count\}/g, "306")) + "</div>";
+  return html;
+}
+/* ---------- الشائعات ---------- */
+function renderRumors() {
+  var rp = UI.rumorsPanel, st = state.rumors;
+  var cats = ["الكل"];
+  D.rumors.forEach(function (r) { if (cats.indexOf(r.cat) === -1) cats.push(r.cat); });
+  var list = D.rumors.filter(function (r) { return st.cat === "الكل" || r.cat === st.cat; });
+  if (st.query.trim()) {
+    var scored = ranked(list, rumorScoreDetail, st.query, 3);
+    var nq = normalize(st.query);
+    list.forEach(function (r) {
+      if (scored.some(function (x) { return x.item === r; })) return;
+      if (normalize(r.rumor + " " + r.cat + " " + r.short).indexOf(nq) !== -1)
+        scored.push({ item: r, score: 3, matched: 1 });
+    });
+    list = scored.map(function (x) { return x.item; });
+  }
+  var html = backHomeBtn() +
+    '<h2 class="page-title">الرد على الشائعات</h2>' +
+    '<p class="page-sub">الشائعة اللي وصلتك، هنرد عليها: صح ولا غلط، وليه، ونعمل إيه. ' + esc(rp.listDescription) + "</p>" +
+    '<div class="search-box"><input id="rumors-search" type="search" aria-label="' + esc(rp.searchAriaLabel) +
+    '" placeholder="' + esc(rp.searchPlaceholder) + '" value="' + esc(st.query) + '"></div>' +
+    '<div class="chips" role="group" aria-label="' + esc(rp.filtersGroupLabel) + '">' +
+    cats.map(function (cat) {
+      return '<button type="button" class="chip' + (st.cat === cat ? " active" : "") + '" data-cat="' + esc(cat) + '">' + esc(cat) + "</button>";
+    }).join("") + "</div>" +
+    '<p class="count-line">' + list.length + " شائعة وردّها</p>";
+  if (!list.length) html += '<div class="empty-note">' + esc(rp.emptySearch) + "</div>";
+  html += list.map(function (r) {
+    var v = D.verdicts[r.verdict] || {};
+    var open = st.openId === r.id;
+    return '<article class="card rumor-card"><span class="badge">' + esc(r.cat) + '</span> ' +
+      '<span class="verdict ' + esc(r.verdict) + '">' + (v.icon || "") + esc(r.verdictLabel) + "</span>" +
+      '<p class="rumor-text">«' + esc(r.rumor) + "»</p><p class=\"muted\">" + esc(r.short) + "</p>" +
+      (open
+        ? '<div class="detail-block"><div class="detail-label">' + esc(rp.truthLabel) + "</div><p>" + esc(r.truth) + "</p></div>" +
+          '<div class="detail-block"><div class="detail-label">' + esc(rp.doLabel) + "</div><p>" + esc(r.action) + "</p></div>" +
+          sourceDetails(r.sourceName, r.sourceUrl) +
+          '<button type="button" class="copy-btn" data-copy-rumor="' + esc(r.id) + '">' + esc(rp.copyButton) + "</button> " +
+          '<button type="button" class="chip" data-rumor-toggle="' + esc(r.id) + '">اقفل ↑</button>'
+        : '<button type="button" class="chip" data-rumor-toggle="' + esc(r.id) + '">' + esc(rp.cardOpen) + "</button>") +
+      "</article>";
+  }).join("");
+  html += '<h3 class="page-title" style="font-size:23px;margin-top:26px">' + esc(rp.howHeading) + '</h3><div class="how-steps">' +
+    rp.howSteps.map(function (s) {
+      return '<div class="how-step"><span class="step-num">' + esc(s.number) + "</span><div><b>" +
+        esc(s.title) + "</b><br>" + esc(s.text) + "</div></div>";
+    }).join("") + "</div><br>" + backHomeBtn();
+  $("view").innerHTML = html;
+  var si = $("rumors-search");
+  if (si) si.addEventListener("input", function () {
+    state.rumors.query = si.value;
+    var pos = si.selectionStart;
+    renderRumors();
+    var ni = $("rumors-search");
+    if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} }
+  });
+}
+function render() {
+  if (state.view === "topics") renderTopics();
+  else if (state.view === "rumors") renderRumors();
+  else renderHome();
+  animateView();
+  window.scrollTo(0, 0);
+}
+function go(view) { state.view = view; render(); }
+
+/* ================= محادثة نجم ================= */
+var chatStarted = false;
+function addMsg(html, who) {
+  var box = $("chat-messages");
+  var div = document.createElement("div");
+  div.className = "msg " + who;
+  div.innerHTML = (who === "bot" ? '<div class="msg-name">★ نجم</div>' : "") + html;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+function askNigm(q) {
+  q = String(q || "").trim();
+  if (!q) return;
+  addMsg("<p>" + esc(q) + "</p>", "user");
+  var typing = addMsg('<p class="typing" aria-label="نجم بيكتب"><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>', "bot");
+  setTimeout(function () {
+    var reply;
+    try { reply = nigmReply(q); }
+    catch (e) { reply = { kind: "error", html: "<p>" + esc(UI.failureNotice) + "</p>" }; }
+    typing.innerHTML = '<div class="msg-name">★ نجم</div>' + reply.html;
+    var box = $("chat-messages");
+    box.scrollTop = box.scrollHeight;
+    /* لو السؤال مجهول، جرّب مزامنة فورية: يمكن إجابته وصلت أونلاين
+       بعد ما التطبيق اتفتح — لو بقت موجودة، حدّث الرد في مكانه */
+    if (reply.kind === "unknown-health") {
+      syncOnline(true).then(function () {
+        var retry;
+        try { retry = nigmReply(q); } catch (e) { return; }
+        if (retry.kind !== "unknown-health") {
+          typing.innerHTML = '<div class="msg-name">★ نجم</div>' + retry.html;
+          box.scrollTop = box.scrollHeight;
+        }
+      }).catch(function () { /* صامت */ });
+    }
+  }, 350);
+}
+function openChat(prefillQuestion) {
+  var chat = $("chat");
+  chat.hidden = false;
+  chat.classList.remove("chat-closing");
+  chat.classList.remove("chat-open");
+  void chat.offsetWidth;
+  chat.classList.add("chat-open");
+  $("nigm-fab").style.display = "none";
+  document.body.style.overflow = "hidden";
+  if (!chatStarted) {
+    chatStarted = true;
+    addMsg("<p>" + esc(UI.nigm.welcome) + "</p>", "bot");
+  }
+  syncOnline(); /* تحديث الإجابات وإرسال الطابور عند كل فتح للشات */
+  if (prefillQuestion) askNigm(prefillQuestion);
+  else setTimeout(function () { $("chat-input").focus(); }, 60);
+}
+function closeChat() {
+  var chat = $("chat");
+  function finish() {
+    chat.hidden = true;
+    chat.classList.remove("chat-closing");
+    $("nigm-fab").style.display = "";
+    document.body.style.overflow = "";
+  }
+  if (REDUCED_MOTION || chat.hidden) { finish(); return; }
+  chat.classList.add("chat-closing");
+  setTimeout(finish, 220);
+}
+
+/* ================= الأحداث والتهيئة ================= */
+function init() {
+  renderHome();
+  syncOnline(true);
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("online", function () { syncOnline(true); });
+    /* الرجوع للتطبيق من الخلفية: حدّث لو عدى وقت على آخر مزامنة */
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) syncOnline();
+    });
+  }
+  /* شاشة الدخلة */
+  var splash = $("splash"), splashDone = false;
+  function hideSplash() {
+    if (splashDone) return; splashDone = true;
+    splash.classList.add("hide");
+    animateView();
+    $("nigm-fab").classList.add("fab-in");
+    setTimeout(function () { splash.style.display = "none"; }, 500);
+  }
+  setTimeout(hideSplash, 2100);
+  splash.addEventListener("click", hideSplash);
+  splash.addEventListener("keydown", hideSplash);
+
+  document.addEventListener("click", function (ev) {
+    var el = ev.target.closest ? ev.target.closest("[data-nav],[data-section],[data-sub],[data-topic],[data-month],[data-cat],[data-rumor-toggle],[data-topics-back],[data-open-campaign],[data-week],[data-copy-topic],[data-copy-rumor],[data-copy-camp],[data-ask-nigm],[data-suggest-q]") : null;
+    if (!el) return;
+    var st = state.topics;
+    if (el.hasAttribute("data-nav")) { go(el.getAttribute("data-nav")); return; }
+    if (el.hasAttribute("data-ask-nigm")) { openChat(el.getAttribute("data-ask-nigm")); return; }
+    if (el.hasAttribute("data-suggest-q")) { askNigm(el.getAttribute("data-suggest-q")); return; }
+    if (el.hasAttribute("data-section")) {
+      var s = D.sections[+el.getAttribute("data-section")];
+      st.section = s; st.openSubs = {};
+      st.level = s.kind === "world-days" ? "world" : "section";
+      renderTopics(); animateView(); window.scrollTo(0, 0); return;
+    }
+    if (el.hasAttribute("data-sub")) {
+      var sub = el.getAttribute("data-sub");
+      st.openSubs[sub] = !st.openSubs[sub]; renderTopics(); return;
+    }
+    if (el.hasAttribute("data-topic")) {
+      st.card = D.topics[+el.getAttribute("data-topic")];
+      st.prevLevel = st.level; st.level = "card";
+      renderTopics(); animateView(); window.scrollTo(0, 0); return;
+    }
+    if (el.hasAttribute("data-month")) { st.month = el.getAttribute("data-month"); renderTopics(); return; }
+    if (el.hasAttribute("data-open-campaign")) { st.level = "campaign"; renderTopics(); animateView(); window.scrollTo(0, 0); bindCampSearch(); return; }
+    if (el.hasAttribute("data-week")) {
+      var key = el.getAttribute("data-week");
+      st.openWeeks[key] = !st.openWeeks[key]; renderTopics(); bindCampSearch(); return;
+    }
+    if (el.hasAttribute("data-topics-back")) {
+      if (st.level === "card") st.level = st.prevLevel && st.prevLevel !== "card" ? st.prevLevel : (st.section ? "section" : "sections");
+      else if (st.level === "campaign") {
+        st.section = D.sections.filter(function (x) { return x.title === "مبادرات رئاسية وحملات توعوية"; })[0];
+        st.level = "section";
+      } else st.level = "sections";
+      renderTopics(); animateView(); window.scrollTo(0, 0); return;
+    }
+    if (el.hasAttribute("data-cat")) { state.rumors.cat = el.getAttribute("data-cat"); renderRumors(); return; }
+    if (el.hasAttribute("data-rumor-toggle")) {
+      var id = el.getAttribute("data-rumor-toggle");
+      state.rumors.openId = state.rumors.openId === id ? null : id;
+      renderRumors(); return;
+    }
+    if (el.hasAttribute("data-copy-topic")) {
+      var t = D.topics[+el.getAttribute("data-copy-topic")], d = UI.topicsPanel.topicDetail;
+      var signsLabel = t.cat === "مبادرات رئاسية وحملات توعوية" ? d.signsLabelInitiatives : d.signsLabelDefault;
+      var text = d.copyTemplate
+        .replace("{title}", t.title).replace("{cat}", MAIN_SHORT[t.cat] || t.cat).replace("{sub}", t.sub)
+        .replace("{what}", t.what).replace("{signsLabel}", signsLabel).replace("{signs}", t.signs || "")
+        .replace("{preventLabel}", t.cat === "مبادرات رئاسية وحملات توعوية" ? d.preventLabelInitiatives : d.preventLabelDefault)
+        .replace("{prevent}", t.prevent || "")
+        .replace("{careLabel}", t.cat === "مبادرات رئاسية وحملات توعوية" ? d.careLabelInitiatives : d.careLabelDefault)
+        .replace("{care}", t.care || "").replace("{sourceName}", t.sourceName || "")
+        .replace("{sourceUrl}", t.sourceUrl || "");
+      copyText(text, el, d.copyDoneButton); return;
+    }
+    if (el.hasAttribute("data-copy-rumor")) {
+      var r = D.rumors.filter(function (x) { return x.id === el.getAttribute("data-copy-rumor"); })[0];
+      if (r) copyText(UI.rumorsPanel.copyTemplate
+        .replace("{rumor}", r.rumor).replace("{verdictLabel}", r.verdictLabel)
+        .replace("{truth}", r.truth).replace("{action}", r.action), el, UI.rumorsPanel.copyDoneButton);
+      return;
+    }
+    if (el.hasAttribute("data-copy-camp")) {
+      var m = CAMP_MESSAGES[+el.getAttribute("data-copy-camp")];
+      if (m) copyText(m.copyText || m.message, el, UI.topicsPanel.campaign.copyDoneButton);
+      return;
+    }
+  });
+  function bindCampSearch() {
+    var si = $("camp-search");
+    if (si && !si._bound) {
+      si._bound = true;
+      si.addEventListener("input", function () {
+        state.topics.campQuery = si.value;
+        var pos = si.selectionStart;
+        renderTopics(); bindCampSearch();
+        var ni = $("camp-search");
+        if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} }
+      });
+    }
+  }
+  /* ربط بحث الحملة بعد أي رسم لقسم الموضوعات */
+  var origRenderTopics = renderTopics;
+  renderTopics = function () { origRenderTopics(); bindCampSearch(); };
+
+  /* موجة لمس خفيفة على الكروت والأزرار */
+  if (!REDUCED_MOTION) document.addEventListener("pointerdown", function (ev) {
+    var el = ev.target.closest ? ev.target.closest(".tile,.hotline,.section-tile,.topic-card-btn,.chip,.copy-btn,.back-home,.back-level,#chat-send") : null;
+    if (!el) return;
+    var r = el.getBoundingClientRect(), size = Math.max(r.width, r.height) * 2;
+    var rip = document.createElement("span");
+    rip.className = "ripple";
+    rip.style.width = rip.style.height = size + "px";
+    rip.style.left = (ev.clientX - r.left) + "px";
+    rip.style.top = (ev.clientY - r.top) + "px";
+    el.appendChild(rip);
+    setTimeout(function () { if (rip.parentNode) rip.parentNode.removeChild(rip); }, 600);
+  });
+  $("nigm-fab").addEventListener("click", function () { openChat(); });
+  $("chat-back").addEventListener("click", closeChat);
+  $("chat-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var input = $("chat-input"), q = input.value;
+    input.value = "";
+    askNigm(q);
+    input.focus();
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && !$("chat").hidden) closeChat();
+  });
+  /* زر رجوع الموبايل في نسخة الـAPK */
+  window.__nigmBack = function () {
+    if (!$("chat").hidden) { closeChat(); return true; }
+    if (state.view !== "home") { go("home"); return true; }
+    return false;
+  };
+}
+if (typeof document !== "undefined" && document.getElementById("view")) {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+}
+/* للاختبار المحلي بـnode */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { normalize: normalize, nigmReply: nigmReply, contentTokens: contentTokens,
+    topicScoreDetail: topicScoreDetail, rumorScoreDetail: rumorScoreDetail,
+    approvedMatch: approvedMatch, isHealthRelated: isHealthRelated, data: D,
+    syncAnswersOnline: syncAnswersOnline, flushUnknownQuestions: flushUnknownQuestions,
+    syncOnline: syncOnline,
+    mergeAnswers: mergeAnswers, saveUnknownQuestion: saveUnknownQuestion, NIGM_SYNC: NIGM_SYNC,
+    campaignMessages: CAMP_MESSAGES };
+}
+})();
