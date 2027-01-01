@@ -76,6 +76,9 @@ img{max-width:100%}
 .sources-row{display:flex;flex-wrap:wrap;gap:12px 28px}
 .source-item{display:flex;align-items:center;gap:10px;font-weight:700}
 .source-item img{width:46px;height:46px;object-fit:contain;border-radius:50%;background:#fff}
+.contact-line{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);color:var(--muted);font-size:14px;font-weight:700}
+.contact-mail{color:var(--navy);direction:ltr;unicode-bidi:embed;text-decoration:none;word-break:break-all}
+.contact-mail:hover{text-decoration:underline}
 
 /* ---------- sections / generic ---------- */
 .back-home{

@@ -1162,7 +1162,9 @@ function renderHome() {
     '<div class="sources-line"><div class="sources-label">' + esc(h.sourcesLabel) + '</div><div class="sources-row">' +
     '<span class="source-item"><img src="assets/ministry-logo.jpg" alt="شعار وزارة الصحة والسكان المصرية">وزارة الصحة والسكان المصرية</span>' +
     '<span class="source-item"><img src="assets/who-logo.svg" alt="شعار منظمة الصحة العالمية">منظمة الصحة العالمية</span>' +
-    "</div></div>";
+    "</div>" +
+    '<div class="contact-line">للشكاوى والاقتراحات: ' +
+    '<a class="contact-mail" href="mailto:mrnageb1999@gmail.com?subject=%D8%B4%D9%83%D9%88%D9%89%20%D8%A3%D9%88%20%D8%A7%D9%82%D8%AA%D8%B1%D8%A7%D8%AD%20%E2%80%94%20%D9%86%D8%AC%D9%85%20%D8%A7%D9%84%D8%B5%D8%AD%D8%A9" aria-label="ابعت بريد إلكتروني للشكاوى والاقتراحات">mrnageb1999@gmail.com</a></div></div>';
 }
 /* ---------- الموضوعات ---------- */
 function sectionCards(s) { return D.topics.filter(function (t) { return t.cat === s.title; }); }
