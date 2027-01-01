@@ -1063,7 +1063,8 @@ var state = {
   view: "home",
   topics: { level: "sections", section: null, card: null, query: "", month: "الكل",
             campQuery: "", openSubs: {}, openWeeks: {} },
-  rumors: { query: "", cat: "الكل", openId: null }
+  rumors: { query: "", cat: "الكل", openId: null },
+  news: { query: "", articleId: null, feed: null, feedState: "idle" }
 };
 function $(id) { return document.getElementById(id); }
 /* ---------- حركات الواجهة (خفيفة، transform/opacity بس) ---------- */
@@ -1144,7 +1145,10 @@ function renderHome() {
     '<span class="tile-open">افتح الموضوعات الصحية ←</span></button>' +
     '<button type="button" class="tile rumors" data-nav="rumors"><span class="tile-num">٢</span>' +
     "<h3>" + esc(h.rumorsTile.title) + "</h3><p>" + esc(h.rumorsTile.description) + "</p>" +
-    '<span class="tile-open">افتح الرد على الشائعات ←</span></button></div>' +
+    '<span class="tile-open">افتح الرد على الشائعات ←</span></button>' +
+    '<button type="button" class="tile news" data-nav="news"><span class="tile-num">٣</span>' +
+    "<h3>أخبار ومقالات صحية</h3><p>أحدث أخبار الصحة من مصادر رسمية، ومقالات توعية تقراها هنا</p>" +
+    '<span class="tile-open">افتح الأخبار والمقالات ←</span></button></div>' +
     '<div class="hotlines" role="group" aria-label="' + esc(h.hotlinesGroupLabel) + '">' +
     h.hotlines.map(function (x) {
       return '<a class="hotline" href="' + esc(x.href) + '" aria-label="' + esc(x.ariaLabel) + '">' +
@@ -1374,9 +1378,213 @@ function renderRumors() {
     if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} }
   });
 }
+
+/* ---------- الأخبار والمقالات ---------- */
+/* روابط رسمية ثابتة تظهر دايمًا (حتى أوفلاين)، وبتفتح في المتصفح.
+   اتأكد من شغلها 2027-01-01. مفيش أخبار أو تواريخ مخترعة هنا:
+   العناوين دي أسماء الصفحات الرسمية نفسها. */
+var NEWS_LINKS = [
+  { title: "أخبار وزارة الصحة والسكان المصرية",
+    desc: "المركز الإعلامي وأهم الأخبار والبيانات الرسمية للوزارة",
+    source: "وزارة الصحة والسكان المصرية", url: "https://www.mohp.gov.eg/" },
+  { title: "أخبار مبادرات 100 مليون صحة",
+    desc: "الموقع الرسمي للمبادرات الرئاسية: أخبارها وخدماتها ومواعيدها",
+    source: "100 مليون صحة — وزارة الصحة والسكان", url: "https://www.100millionseha.eg/" },
+  { title: "أخبار منظمة الصحة العالمية بالعربي",
+    desc: "بيانات وأخبار المنظمة الصحية العالمية باللغة العربية",
+    source: "منظمة الصحة العالمية", url: "https://www.who.int/ar/news" },
+  { title: "أخبار المكتب الإقليمي لشرق المتوسط",
+    desc: "أخبار منظمة الصحة العالمية لإقليم شرق المتوسط، ومصر من بلدانه",
+    source: "منظمة الصحة العالمية — شرق المتوسط", url: "https://www.emro.who.int/ar/media/news/" },
+  { title: "صحائف وقائع منظمة الصحة العالمية",
+    desc: "ملخصات موثقة عن الأمراض والموضوعات الصحية بالعربي",
+    source: "منظمة الصحة العالمية", url: "https://www.who.int/ar/news-room/fact-sheets" }
+];
+var WHO_NEWS_RSS = "https://www.who.int/rss-feeds/news-arabic.xml";
+/* مقالات توعية أصلية مكتوبة للتطبيق، من مواضيعه الموثقة،
+   والمصدر ورا زرار «المصدر» زي باقي التطبيق */
+var ARTICLES = [
+  { id: "antibiotic", cat: "استخدام الدواء",
+    title: "المضاد الحيوي مش مسكّن: إمتى ينفع وإمتى يضر؟",
+    summary: "ليه المضاد الحيوي ما بيعالجش البرد، وازاي استخدامه الغلط بيخلي البكتيريا أقوى من الدواء.",
+    body: [
+      "كتير مننا أول ما يجيله برد أو وجع في الزور يروح الصيدلية يطلب مضاد حيوي، على أساس إنه هيخليه يخف بسرعة. الحقيقة إن أغلب نزلات البرد والإنفلونزا سببها فيروسات، والمضاد الحيوي بيشتغل على البكتيريا بس، فمش هيقصر مدة البرد ولا هيعالجه، لكنه ممكن يسبب أعراض جانبية زي اضطراب المعدة والحساسية.",
+      "المشكلة الأكبر اسمها مقاومة المضادات الحيوية: كل مرة بناخد مضاد من غير ما نحتاجه، أو بنوقف العلاج قبل ما نكمله، البكتيريا اللي نجت بتتعلم تقاوم الدواء، وبتورث المقاومة دي لغيرها. ومع الوقت ممكن عدوى بسيطة كانت بتتعالج بسهولة تبقى صعبة أو مستحيلة العلاج، وده خطر على المريض وعلى اللي حواليه.",
+      "القاعدة بسيطة: المضاد الحيوي يتاخد بوصفة طبيب بس، وبالجرعة والمدة اللي حددها، حتى لو حسيت إنك بقيت كويس قبل ما تخلص الشريط. وما تشاركش دواك مع حد، وما تستخدمش بواقي علاج قديم، لأن كل حالة ليها تشخيصها ودواها المناسب.",
+      "ولو الأعراض طولت أو الحرارة عليت أو ظهر ضيق نفس، الحل مش مضاد من نفسك، الحل كشف طبي يحدد السبب والعلاج الصح. استخدمه صح، عشان يفضل ينفعك وقت ما تحتاجه فعلًا."
+    ],
+    sourceName: "منظمة الصحة العالمية — مقاومة مضادات الميكروبات",
+    sourceUrl: "https://www.who.int/ar/news-room/fact-sheets/detail/antimicrobial-resistance" },
+  { id: "premarital", cat: "صحة الأسرة",
+    title: "فحص المقبلين على الزواج: خطوة صغيرة تحمي أسرة كاملة",
+    summary: "إيه اللي بيكشفه الفحص، وليه يتعمل بدري قبل الفرح، وازاي بيحمي الزوجين والأطفال اللي جايين.",
+    body: [
+      "قبل الفرح بأسابيع، في خطوة ناس كتير بتأجلها لآخر لحظة: فحص المقبلين على الزواج. الفحص ده مش ورقة بتتختم وخلاص، هو اطمئنان حقيقي على صحة الشريكين، واكتشاف مبكر لأي مشكلة ممكن تتعالج أو تتدبر قبل ما تأثر على الأسرة الجديدة.",
+      "الفحص بيشمل تحاليل لأمراض معدية زي الالتهاب الكبدي بي وسي وفيروس نقص المناعة، وفحوصات لأمراض وراثية في الدم زي الثلاسيميا وأنيميا الخلايا المنجلية، وكمان فصيلة الدم وعامل ريزوس، وقياسات زي السكر وضغط الدم، مع مشورة سرية بتشرح النتيجة بهدوء ووضوح.",
+      "أهمية الاكتشاف المبكر إن أغلب الحالات ليها حلول: عدوى تتعالج، أو تطعيم يحمي الطرف التاني، أو خطة متابعة للحمل من أول يوم. وحتى في الأمراض الوراثية، معرفة إن الشريكين حاملين لنفس الصفة بتفتح باب الاستشارة الوراثية والتخطيط، بدل المفاجأة بعد ولادة طفل مريض.",
+      "نصيحة عملية: اعملوا الفحص بدري، قبل الفرح بوقت كافي، في الوحدات الصحية المشاركة في المبادرة، وخدوا الشهادة الموثقة اللي صلاحيتها ست شهور. خطوة صغيرة النهاردة، بتحمي أسرة كاملة بكرة."
+    ],
+    sourceName: "وزارة الصحة والسكان — مبادرة فحص المقبلين على الزواج (100 مليون صحة)",
+    sourceUrl: "https://www.100millionseha.eg/" },
+  { id: "breastfeeding", cat: "صحة الأم والطفل",
+    title: "الرضاعة الطبيعية: أول هدية لطفلك",
+    summary: "ليه لبن الأم هو الغذاء الأمثل في أول شهور، وازاي تبدأي صح وتتغلبي على الصعوبات الأولى.",
+    body: [
+      "من أول ساعة بعد الولادة، جسم الأم بيقدم لطفلها غذاء مصمم خصيصًا ليه: لبن الأم. فيه كل العناصر اللي الطفل محتاجها في أول شهور، وفيه أجسام مضادة بتحميه من العدوى، وبيتغير تركيبه مع نمو الطفل واحتياجاته، وده شيء مفيش بديل صناعي بيقدر يقلده بالكامل.",
+      "التوصية العالمية واضحة: رضاعة طبيعية مطلقة في أول ست شهور، يعني لبن الأم بس من غير مية ولا أعشاب ولا أكل، وبعدها يبدأ الأكل التكميلي المناسب مع استمرار الرضاعة لسنتين أو أكتر. الرضاعة بتحمي الطفل من الإسهال والتهابات الصدر، وبتفيد الأم كمان: بتساعد الرحم يرجع لوضعه، وبتقلل مخاطر صحية على المدى الطويل.",
+      "البداية ممكن تبقى صعبة: وجع، أو إحساس إن اللبن قليل، أو طفل مش عارف يمسك صح. أغلب الصعوبات دي بتتحل بالوضعية الصحيحة للرضاعة، والإرضاع المتكرر حسب طلب الطفل، والدعم من الأسرة والفريق الصحي. وكل ما الطفل رضع أكتر، اللبن زاد أكتر.",
+      "لو واجهتك مشكلة، ما تستسلميش بسرعة وما تلجأيش للبن الصناعي من نفسك. اسألي في الوحدة الصحية أو عيادة متابعة الأم والطفل، فالدعم بدري بيفرق جدًا في استمرار الرضاعة ونجاحها."
+    ],
+    sourceName: "منظمة الصحة العالمية — تغذية الرضع وصغار الأطفال",
+    sourceUrl: "https://www.who.int/ar/news-room/fact-sheets/detail/infant-and-young-child-feeding" },
+  { id: "sugar-pressure", cat: "الأمراض المزمنة",
+    title: "السكر والضغط: عدوين صامتين ممكن نكشفهم بدري",
+    summary: "أمراض ممكن تعيش معاك سنين من غير أعراض، والكشف المبكر بيفرق بين علاج بسيط ومضاعفات خطيرة.",
+    body: [
+      "ارتفاع ضغط الدم ومرض السكر بيتسموا العدو الصامت، لأنهم ممكن يفضلوا سنين من غير أي أعراض واضحة، بينما بيأثروا بهدوء على القلب والمخ والكلى والعين. ناس كتير بتكتشف إصابتها بالصدفة، أو لا قدر الله بعد مضاعفة كان ممكن نتجنبها.",
+      "الخبر الحلو إن الكشف عنهم بسيط ومتاح: قياس ضغط، وتحليل سكر، وفحوصات دورية في الوحدات الصحية ضمن مبادرات الكشف المبكر عن الأمراض المزمنة. وكل ما الاكتشاف كان بدري، كان التحكم أسهل، والمضاعفات أبعد.",
+      "الوقاية والتحكم بيبدأوا من نمط الحياة: تقليل الملح والسكر، أكل متوازن فيه خضار وحبوب كاملة، حركة يومية ولو مشي نص ساعة، وقف التدخين، والحفاظ على وزن صحي. دي خطوات بسيطة في كلامها، لكن أثرها كبير ومثبت.",
+      "ولو اتشخصت فعلًا، العلاج مش معناه إن الحياة وقفت، معناه إنك تحمي نفسك: التزم بدواك وما توقفوش من نفسك حتى لو قياساتك اتظبطت، وتابع بانتظام. القياس الدوري عادة صغيرة، بتحميك من مشاكل كبيرة."
+    ],
+    sourceName: "منظمة الصحة العالمية — السكري وارتفاع ضغط الدم",
+    sourceUrl: "https://www.who.int/ar/news-room/fact-sheets/detail/diabetes" },
+  { id: "vaccines", cat: "صحة الطفل",
+    title: "تطعيمات طفلك: مواعيد صغيرة وحماية كبيرة",
+    summary: "ليه الالتزام بجدول التطعيمات الإجبارية مهم، وإيه تعمل لو فات معاد جرعة.",
+    body: [
+      "التطعيم من أنجح وسائل الوقاية في تاريخ الطب: بيعلّم جسم الطفل يدافع عن نفسه ضد أمراض خطيرة زي الحصبة وشلل الأطفال والسعال الديكي، قبل ما يقابلها في الحقيقة. وبفضل التطعيمات، أمراض كانت بتقتل أو تعيق أطفال كتير بقت نادرة أو اختفت من بلاد كاملة.",
+      "في مصر، التطعيمات الإجبارية مجانية في مكاتب ووحدات الصحة، ومواعيدها معروفة: عند الولادة، وشهرين، وأربع شهور، وست شهور، وتسع شهور، وسنة، وسنة ونص. البطاقة الصحية لطفلك هي مرجعك، وفيها كل جرعة وميعاد اللي بعدها، فحافظ عليها وخدها معاك كل مرة.",
+      "بعد التطعيم طبيعي يحصل حرارة بسيطة أو وجع واحمرار مكان الحقن ليوم أو اتنين، وده علامة إن الجسم بيبني مناعته. السوائل والرضاعة والخافض حسب إرشاد الطبيب أو الصيدلي بيكفوا غالبًا، ولو الحرارة عليت جدًا أو الطفل خامل أو بيرفض الرضاعة، راجع الطبيب فورًا.",
+      "ولو فات ميعاد جرعة لأي سبب، ما تبدأش الجدول من الأول وما تأجلش أكتر: روح الوحدة الصحية وهيكملوا من حيث وقفت. كل جرعة في ميعادها حماية لطفلك، وحماية كمان للأطفال اللي حواليه."
+    ],
+    sourceName: "منظمة الصحة العالمية — التغطية بالتطعيم، ووزارة الصحة والسكان",
+    sourceUrl: "https://www.who.int/ar/news-room/fact-sheets/detail/immunization-coverage" },
+  { id: "energy-drinks", cat: "نمط الحياة",
+    title: "مشروبات الطاقة: نشاط مؤقت ولا خطر حقيقي؟",
+    summary: "إيه اللي جوه العلبة فعلًا، وليه الإحساس بالطاقة بيقلب تعب، ومين لازم يبعد عنها تمامًا.",
+    body: [
+      "علبة مشروب الطاقة بتعدك بنشاط وتركيز فوري، بس اللي جواها في الحقيقة كمية كبيرة من الكافيين، تعادل أكتر من فنجان قهوة، وسكر كتير ممكن يوصل لعشر معالق أو أكتر، ومواد منبهة تانية. الإحساس بالطاقة مش طاقة حقيقية، هو تنبيه مؤقت بيخفي التعب بدل ما يعالجه.",
+      "بعد ما المفعول يروح، بييجي الهبوط: خمول وصداع وعصبية، فيشرب الواحد علبة تانية، ويدخل في دايرة اعتماد على الكافيين. ومع التكرار ممكن تظهر خفقان وارتفاع ضغط وأرق وقلق وحموضة، غير زيادة الوزن وتسوس الأسنان من السكر.",
+      "في فئات لازم تبعد عنها تمامًا: الأطفال والمراهقين، والحوامل والمرضعات، ومرضى القلب والضغط والسكر، واللي عندهم قلق أو أرق. والخطر بيزيد مع المجهود العنيف والحر، لأن الجسم بيبقى محتاج مية وراحة، مش منبهات.",
+      "البديل الحقيقي للنشاط أبسط مما تتخيل: نوم كافي من سبع لتمن ساعات، مية على مدار اليوم، أكل متوازن، وحركة يومية. ولو محتاج منبه، فنجان قهوة أو شاي باعتدال وبعيد عن ميعاد النوم أأمن بكتير من علبة طاقة."
+    ],
+    sourceName: "منظمة الصحة العالمية — صحائف الوقائع الصحية",
+    sourceUrl: "https://www.who.int/ar/news-room/fact-sheets" }
+];
+function newsMatches(text, q) {
+  return normalize(text).indexOf(normalize(q)) !== -1;
+}
+function renderNews() {
+  var st = state.news, q = st.query.trim();
+  var html = backHomeBtn();
+  if (st.articleId) {
+    var a = ARTICLES.filter(function (x) { return x.id === st.articleId; })[0];
+    if (a) {
+      html += '<br><button type="button" class="back-level" data-news-back>→ رجوع للأخبار والمقالات</button>' +
+        '<article class="card article-card"><span class="badge">' + esc(a.cat) + "</span>" +
+        '<h2 class="page-title">' + esc(a.title) + '</h2><p class="muted">' + esc(a.summary) + "</p>" +
+        a.body.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") +
+        sourceDetails(a.sourceName, a.sourceUrl) + "</article><br>" + backHomeBtn();
+      $("view").innerHTML = html;
+      return;
+    }
+    st.articleId = null;
+  }
+  html += '<h2 class="page-title">أخبار ومقالات صحية</h2>' +
+    '<p class="page-sub">أخبار الصحة من مصادرها الرسمية، ومقالات توعية أصلية تقراها هنا في التطبيق.</p>' +
+    '<div class="search-box"><input id="news-search" type="search" aria-label="ابحث في الأخبار والمقالات" ' +
+    'placeholder="ابحث عن خبر أو مقال…" value="' + esc(st.query) + '"></div>';
+  /* أخبار حية من خلاصة منظمة الصحة العالمية (أونلاين)،
+     والروابط الثابتة تحتها بتظهر دايمًا حتى أوفلاين */
+  var feed = (st.feed || []).filter(function (n) { return !q || newsMatches(n.title, q); });
+  html += '<h3 class="page-title news-head">أحدث أخبار منظمة الصحة العالمية</h3>';
+  if (st.feedState === "loading" || st.feedState === "idle")
+    html += '<div class="empty-note">بنحمّل أحدث الأخبار…</div>';
+  else if (feed.length)
+    html += feed.map(function (n) {
+      return '<article class="card news-card"><span class="badge">منظمة الصحة العالمية</span>' +
+        (n.date ? ' <span class="muted news-date">' + esc(n.date) + "</span>" : "") +
+        "<h3>" + esc(n.title) + '</h3><a class="open-link" href="' + esc(n.url) +
+        '" target="_blank" rel="noopener">اقرأ الخبر في المتصفح ←</a></article>';
+    }).join("");
+  else if (st.feedState === "error")
+    html += '<div class="empty-note">الأخبار الحية محتاجة إنترنت. الروابط الرسمية والمقالات تحت شغالة معاك دلوقتي.</div>';
+  else if (q)
+    html += '<div class="empty-note">مفيش خبر حي مطابق لبحثك.</div>';
+  var links = NEWS_LINKS.filter(function (n) {
+    return !q || newsMatches(n.title + " " + n.desc + " " + n.source, q);
+  });
+  html += '<h3 class="page-title news-head">صفحات الأخبار الرسمية</h3>';
+  html += links.length ? links.map(function (n) {
+    return '<article class="card news-card"><span class="badge">' + esc(n.source) + "</span>" +
+      "<h3>" + esc(n.title) + '</h3><p class="muted">' + esc(n.desc) + "</p>" +
+      '<a class="open-link" href="' + esc(n.url) + '" target="_blank" rel="noopener">افتح في المتصفح ←</a></article>';
+  }).join("") : '<div class="empty-note">مفيش صفحة أخبار مطابقة لبحثك.</div>';
+  var arts = ARTICLES.filter(function (a) {
+    return !q || newsMatches(a.title + " " + a.summary + " " + a.cat, q);
+  });
+  html += '<h3 class="page-title news-head">مقالات توعية من نجم الصحة</h3>';
+  html += arts.length ? arts.map(function (a) {
+    return '<button type="button" class="card topic-card-btn article-btn" data-article="' + esc(a.id) + '">' +
+      '<span class="badge">' + esc(a.cat) + "</span><h3>" + esc(a.title) + "</h3>" +
+      '<p class="muted">' + esc(a.summary) + '</p><span class="open-link">اقرأ المقال ←</span></button>';
+  }).join("") : '<div class="empty-note">مفيش مقال مطابق لبحثك.</div>';
+  html += "<br>" + backHomeBtn();
+  $("view").innerHTML = html;
+  var si = $("news-search");
+  if (si) si.addEventListener("input", function () {
+    state.news.query = si.value;
+    var pos = si.selectionStart;
+    renderNews();
+    var ni = $("news-search");
+    if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} }
+  });
+  loadWhoNews();
+}
+function loadWhoNews() {
+  var st = state.news;
+  if (st.feedState === "loading" || st.feedState === "done") return;
+  /* آخر أخبار محفوظة تظهر فورًا، والتحديث بيحصل في الخلفية */
+  try {
+    var cached = JSON.parse(localStorage.getItem("nigm_who_news") || "null");
+    if (cached && cached.length && !st.feed) st.feed = cached;
+  } catch (e) {}
+  if (typeof fetch === "undefined" || typeof DOMParser === "undefined") {
+    st.feedState = st.feed ? "done" : "error"; return;
+  }
+  st.feedState = "loading";
+  fetch(WHO_NEWS_RSS).then(function (r) {
+    if (!r.ok) throw new Error("rss " + r.status);
+    return r.text();
+  }).then(function (xml) {
+    var doc = new DOMParser().parseFromString(xml, "text/xml");
+    var items = doc.getElementsByTagName("item"), out = [];
+    for (var i = 0; i < items.length && out.length < 10; i++) {
+      var t = items[i].getElementsByTagName("title")[0];
+      var l = items[i].getElementsByTagName("link")[0];
+      var d = items[i].getElementsByTagName("pubDate")[0];
+      var title = t ? t.textContent.trim() : "", url = l ? l.textContent.trim() : "";
+      if (!title || !/^https:\/\//.test(url)) continue;
+      var date = "";
+      if (d) {
+        var dt = new Date(d.textContent);
+        if (!isNaN(dt)) date = dt.toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
+      }
+      out.push({ title: title, url: url, date: date });
+    }
+    if (!out.length) throw new Error("rss empty");
+    st.feed = out; st.feedState = "done";
+    try { localStorage.setItem("nigm_who_news", JSON.stringify(out)); } catch (e) {}
+    if (state.view === "news" && !state.news.articleId) renderNews();
+  }).catch(function () {
+    st.feedState = st.feed ? "done" : "error";
+    if (state.view === "news" && !state.news.articleId) renderNews();
+  });
+}
 function render() {
   if (state.view === "topics") renderTopics();
   else if (state.view === "rumors") renderRumors();
+  else if (state.view === "news") renderNews();
   else renderHome();
   animateView();
   window.scrollTo(0, 0);
@@ -1479,10 +1687,18 @@ function init() {
   splash.addEventListener("keydown", hideSplash);
 
   document.addEventListener("click", function (ev) {
-    var el = ev.target.closest ? ev.target.closest("[data-nav],[data-section],[data-sub],[data-topic],[data-month],[data-cat],[data-rumor-toggle],[data-topics-back],[data-open-campaign],[data-week],[data-copy-topic],[data-copy-rumor],[data-copy-camp],[data-ask-nigm],[data-suggest-q]") : null;
+    var el = ev.target.closest ? ev.target.closest("[data-nav],[data-section],[data-sub],[data-topic],[data-month],[data-cat],[data-rumor-toggle],[data-topics-back],[data-open-campaign],[data-week],[data-copy-topic],[data-copy-rumor],[data-copy-camp],[data-ask-nigm],[data-suggest-q],[data-article],[data-news-back]") : null;
     if (!el) return;
     var st = state.topics;
     if (el.hasAttribute("data-nav")) { go(el.getAttribute("data-nav")); return; }
+    if (el.hasAttribute("data-article")) {
+      state.news.articleId = el.getAttribute("data-article");
+      renderNews(); animateView(); window.scrollTo(0, 0); return;
+    }
+    if (el.hasAttribute("data-news-back")) {
+      state.news.articleId = null;
+      renderNews(); animateView(); window.scrollTo(0, 0); return;
+    }
     if (el.hasAttribute("data-ask-nigm")) { openChat(el.getAttribute("data-ask-nigm")); return; }
     if (el.hasAttribute("data-suggest-q")) { askNigm(el.getAttribute("data-suggest-q")); return; }
     if (el.hasAttribute("data-section")) {
@@ -1591,6 +1807,9 @@ function init() {
   /* زر رجوع الموبايل في نسخة الـAPK */
   window.__nigmBack = function () {
     if (!$("chat").hidden) { closeChat(); return true; }
+    if (state.view === "news" && state.news.articleId) {
+      state.news.articleId = null; renderNews(); window.scrollTo(0, 0); return true;
+    }
     if (state.view !== "home") { go("home"); return true; }
     return false;
   };
@@ -1609,6 +1828,7 @@ if (typeof module !== "undefined" && module.exports) {
     syncOnline: syncOnline,
     mergeAnswers: mergeAnswers, saveUnknownQuestion: saveUnknownQuestion, NIGM_SYNC: NIGM_SYNC,
     aiAsk: aiAsk, nearestApprovedAnswers: nearestApprovedAnswers, NIGM_AI: NIGM_AI,
-    campaignMessages: CAMP_MESSAGES };
+    campaignMessages: CAMP_MESSAGES, articles: ARTICLES, newsLinks: NEWS_LINKS,
+    renderNews: renderNews, renderHome: renderHome, state: state };
 }
 })();

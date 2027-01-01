@@ -394,3 +394,18 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
 #chat-form{gap:8px;padding-inline:12px}
 #chat-input{flex:1 1 auto;min-width:0;padding-inline:16px}
 #chat-send{flex:0 0 auto;padding:0 20px;white-space:nowrap}
+
+/* ---------- الأخبار والمقالات ---------- */
+.tile.news .tile-num{background:var(--gold)}
+.tile.news{
+  background:
+    linear-gradient(var(--card),var(--card)) padding-box,
+    linear-gradient(120deg,var(--gold),var(--blue),var(--gold2),var(--gold)) border-box;
+  background-size:auto,280% 280%;
+}
+#view.view-enter .tiles>.tile:nth-child(3){animation-delay:.44s,0s}
+.news-head{font-size:23px;margin-top:26px}
+.news-card h3{font-size:19px;margin-top:8px}
+.news-date{font-size:14px}
+.article-btn h3{margin-top:8px}
+.article-card p{font-size:17.5px}
