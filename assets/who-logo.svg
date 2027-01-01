@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="منظمة الصحة العالمية">
+  <circle cx="100" cy="100" r="96" fill="#ffffff"/>
+  <circle cx="100" cy="100" r="92" fill="none" stroke="#0093d5" stroke-width="5"/>
+  <!-- simplified laurel branches -->
+  <g fill="none" stroke="#0093d5" stroke-width="4" stroke-linecap="round">
+    <path d="M38 138c-8-22-6-48 6-70"/>
+    <path d="M162 138c8-22 6-48-6-70"/>
+  </g>
+  <g fill="#0093d5">
+    <ellipse cx="34" cy="120" rx="7" ry="12" transform="rotate(-24 34 120)"/>
+    <ellipse cx="36" cy="96" rx="7" ry="12" transform="rotate(-14 36 96)"/>
+    <ellipse cx="44" cy="74" rx="7" ry="12" transform="rotate(4 44 74)"/>
+    <ellipse cx="166" cy="120" rx="7" ry="12" transform="rotate(24 166 120)"/>
+    <ellipse cx="164" cy="96" rx="7" ry="12" transform="rotate(14 164 96)"/>
+    <ellipse cx="156" cy="74" rx="7" ry="12" transform="rotate(-4 156 74)"/>
+  </g>
+  <!-- staff with simplified serpent -->
+  <line x1="100" y1="34" x2="100" y2="142" stroke="#0093d5" stroke-width="7" stroke-linecap="round"/>
+  <path d="M100 44c20 4 20 18 2 24-16 5-16 17 0 22 18 6 18 20-2 26" fill="none" stroke="#0093d5" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="104" cy="42" r="8" fill="#0093d5"/>
+  <text x="100" y="172" text-anchor="middle" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="#0093d5">WHO</text>
+</svg>
