@@ -1460,7 +1460,7 @@ var ARTICLES = [
     ],
     sourceName: "منظمة الصحة العالمية — السكري وارتفاع ضغط الدم",
     sourceUrl: "https://www.who.int/ar/news-room/fact-sheets/detail/diabetes" },
-  { id: "vaccines", cat: "صحة الطفل",
+  { id: "vaccines", cat: "صحة الأم والطفل",
     title: "تطعيمات طفلك: مواعيد صغيرة وحماية كبيرة",
     summary: "ليه الالتزام بجدول التطعيمات الإجبارية مهم، وإيه تعمل لو فات معاد جرعة.",
     body: [
