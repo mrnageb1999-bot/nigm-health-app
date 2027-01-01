@@ -1,5 +1,5 @@
 /* المثقف الصحي — Service Worker: تشغيل أوفلاين بعد أول فتح */
-const CACHE = "nigm-health-v26";
+const CACHE = "nigm-health-v27";
 /* صوت إجابات نجم (شاكر): بيتحمل عند الطلب من Cloudflare Pages وبيتخزن هنا بعد أول سماع */
 const AUDIO_CACHE = "nigm-answer-audio-v1";
 const AUDIO_PREFIX = "https://nigm-audio.pages.dev/audio/";
@@ -11,6 +11,7 @@ const ASSETS = [
   "data.js",
   "manifest.json",
   "assets/nigm-logo.jpg",
+  "assets/nigm-star.jpg",
   "assets/ministry-logo.jpg",
   "assets/who-logo.svg",
   "assets/icon-192.png",

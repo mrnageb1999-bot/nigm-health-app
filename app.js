@@ -1140,7 +1140,7 @@ function renderHome() {
   var h = UI.hero;
   $("view").innerHTML =
     '<div class="brand"><img src="assets/nigm-logo.jpg" alt="لوجو المثقف الصحي">' +
-    '<div><div class="brand-name">المثقف الصحي</div><div class="brand-tag">اتأكد قبل ما تنشرها</div></div></div>' +
+    '<div class="brand-name">المثقف الصحي</div></div>' +
     '<div class="tiles" role="group" aria-label="' + esc(h.tilesGroupLabel) + '">' +
     '<button type="button" class="tile topics" data-nav="topics"><span class="tile-num">١</span>' +
     "<h3>" + esc(h.topicsTile.title) + "</h3><p>" + esc(h.topicsTile.description) + "</p>" +
