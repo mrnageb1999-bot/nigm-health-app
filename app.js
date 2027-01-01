@@ -46,13 +46,48 @@ function stemWord(w) {
   if (s.length > 5 && /^(وال|بال|كال|فال)/.test(s)) s = s.slice(3);
   else if (s.length > 4 && s.indexOf("لل") === 0) s = s.slice(2);
   else if (s.length > 4 && s.indexOf("ال") === 0) s = s.slice(2);
-  if (s.length >= 6 && /(ها|هم|نا)$/.test(s)) s = s.slice(0, -2);
-  if (s.length >= 4 && /ي$/.test(s)) s = s.slice(0, -1);
+  if (s.length >= 5 && /(ها|هم|نا)$/.test(s)) s = s.slice(0, -2);
+  /* ضمير ملكية: ضغطه/ضغطك/قلبك/بنتك، وتاء مربوطة مكتوبة ه: تغذيه/ركبه.
+     «ية» بتقف عند الياء: علاجيه→علاجي مش علاج، وراثيه→وراثي */
+  var hadYaHe = /يه$/.test(s);
+  if (s.length >= 4 && /[هك]$/.test(s) && !/(ها|هم|نا)$/.test(s)) s = s.slice(0, -1);
+  /* ضمير المتكلم في آخر الفعل العامي: بتوجعني/تطعيمي/حرارتي */
+  if (s.length >= 6 && /ني$/.test(s)) s = s.slice(0, -2);
+  if (!hadYaHe && s.length >= 4 && /ي$/.test(s)) s = s.slice(0, -1);
   return s;
 }
 var GENERIC_STEMS = {};
 (M.genericTokens || []).forEach(function (w) { GENERIC_STEMS[stemWord(normalize(w))] = 1; });
+/* كلمات حشو الحكاية العامية: أشخاص وأزمنة وأفعال كلام وصفات عامة،
+   وجودها في السؤال ما يغيّرش الموضوع، فما تخففش المطابقة ولا تعاقبها.
+   «نظام/غذائي» كلمات شكل عامة: الموضوع في الكلمة المميزة اللي بعدها
+   (الطيبات/كيتو/تسمم)، والسؤال العام عن نظام غذائي ما يروحش لإجابة خاصة. */
+["كنت", "كان", "كانت", "يكون", "بتكون", "صاحبي", "صاحبتي", "جارتي", "جارتنا", "جارنا",
+ "نصحني", "نصحتني", "قالي", "قالتلي", "قالولي", "بيقول", "بتقول", "عندها", "عنده", "عندهم",
+ "سنين", "سنه", "سنوات", "شهرين", "شهور", "اسبوعين", "نص", "رايك", "بفكر", "فكرت",
+ "امي", "ابويا", "اخويا", "اختي", "مراتي", "جوزي", "حماتي", "اوي", "جدا", "خالص", "كتير",
+ "شويه", "بسرعه", "طول", "دايما", "احسن", "افضل", "لازم", "ينفع", "امشي", "بمشي", "همشي",
+ "يمشي", "اخدت", "بياخد", "بتاخد", "باخد", "تاخد", "ياخد", "اخدش", "عملت", "يعمل", "تعمل",
+ "بتتعمل", "هنعمل", "نعمل", "ناخد", "معانا", "رحت", "اروح", "يروح", "نروح", "هنروح", "لسه",
+ "قرب", "قريب", "زمان", "فعلا", "بجد", "اوقات", "ساعات", "مره", "مرات", "يومين", "امبارح",
+ "النهارده", "بكره", "نظام", "غذائي", "غذاء", "وجبه", "وجبات", "التالت", "الثاني", "الاول",
+ "الرابع", "الخامس", "السادس", "عشان", "علشان", "كمان", "بس", "طب", "طيب", "ماشي", "خلاص",
+ "واحد", "واحده", "ناس", "فتره", "فاتت", "اللي", "بيشتكي", "بتشتكي", "تعبان", "تعبانه",
+ "خايف", "خايفين", "عايزين", "عايزه", "عاوزين", "بيه", "بيها", "اعمله", "اعملها",
+ "عمله", "عملها", "دكتور", "الدكتور", "بيفرق", "يفرق", "يتعمل", "تتعمل", "الكلام",
+ "خصوصا", "فجاه", "لحد", "بقاله", "بقالها", "جدي", "جدتي", "الجاي",
+ "هياخد", "هيتعب", "بعده", "حولني", "وقت", "قد", "نعرف", "بتاعه", "بتاع", "خطيبتي",
+ "خطيبي", "بعيد", "يطلع", "تطلع", "بيخرج", "زي", "نساعده", "نساعد", "لمين", "بيجيلي",
+ "بيجي", "بحس", "اني", "هموت", "وقتها", "بيشرب", "الفضيحه", "حالات", "انه", "الشارع",
+ "بسيط", "بسيطه", "بيقولي", "بتقولي", "يجيني", "بدري", "نفسي", "احميه", "يحمي",
+ "بالظبط", "متلازمه", "فرح", "محتاجه", "محتاج", "قادرين", "تكلفتها",
+ "تكلفه", "دلوقتي", "عارفين", "الاخبار", "ظهر", "بلد"].forEach(function (w) {
+  GENERIC_STEMS[stemWord(normalize(w))] = 1;
+});
+/* حشو بصيغته الحرفية بس، عشان جذعه كلمة موضوع: سمعنا/سمع، بالليل/ليل */
+var EXACT_GENERIC = { "سمعنا": 1, "وسمعنا": 1, "بالليل": 1 };
 function isGenericToken(w) {
+  if (EXACT_GENERIC[w]) return true;
   if (GENERIC_STEMS[stemWord(w)]) return true;
   if (w.length > 2 && (w.charAt(0) === "و" || w.charAt(0) === "ف"))
     return !!GENERIC_STEMS[stemWord(w.slice(1))];
@@ -64,7 +99,8 @@ function contentTokens(q) {
     var s = stemWord(t);
     if (!s || seen[s]) return;
     seen[s] = 1;
-    if (isGenericToken(t) || t.length <= 1) generic.push(t);
+    /* أرقام صغيرة (سن/حرارة/جرعة) حشو، والأرقام الطويلة (خط ساخن/حملة) مميزة */
+    if (isGenericToken(t) || t.length <= 1 || /^[0-9]{1,2}$/.test(t)) generic.push(t);
     else distinctive.push(t);
   });
   return { distinctive: distinctive, generic: generic };
@@ -121,15 +157,69 @@ var SYN_BY_STEM = {};
   });
 });
 function synonymTerms(qtok) { return SYN_BY_STEM[stemWord(qtok)] || []; }
+/* مرادفات عامية دقيقة المعنى: بتتحسب مطابقة حقيقية (مستوى 2) مش مجرد
+   قرابة، وأهمها التمييز بنت/إناث عن ابن/ذكور عشان ختان الإناث ما يتلخبطش
+   بختان الذكور لما السؤال يتحكي بصيغة «بنتي... ختان». */
+var STRONG_SYN_BY_STEM = {};
+[["بنتي", "بنت", "بنات", "اناث", "انثي"],
+ ["ابني", "ولد", "اولاد", "ذكور", "ذكر"],
+ ["ختان", "طهاره", "طهور", "اطهر"],
+ ["قرايب", "اقارب", "قرابه"],
+ ["ترجيع", "غثيان", "قيء", "استفراغ"],
+ ["سخن", "سخونيه", "حراره", "حمي"],
+ ["بيكح", "كحه", "سعال", "يكح", "بتكح"],
+ ["وجع", "الم", "بيوجع", "يوجع", "وجعني", "بتوجع", "بيوجعني", "بتوجعني"],
+ ["اخس", "خس", "تخسيس", "خسر"],
+ ["مكتئب", "اكتئاب"],
+ ["عض", "عضه"],
+ ["اتعدي", "عدوي", "معديه"],
+ ["بيعلا", "عالي", "ارتفاع"],
+ ["بيصدع", "صداع"],
+ ["يدوخ", "دوخه", "دوار"],
+ ["رجله", "رجلين", "قدم", "رجل"],
+ ["يبطل", "ابطل", "اقلاع"],
+ ["سري", "سريه"],
+ ["نوبات", "نوبه"],
+ ["اوقف", "ايقاف", "وقف"],
+ ["زايد", "زياده", "تخين", "سمنه"],
+ ["اكل", "تاكل", "ياكل", "بياكل"],
+ ["حامل", "حمل", "حوامل"],
+ ["تطعيم", "لقاح", "تحصين"],
+ ["سكر", "سكري"],
+ ["مخدرات", "ادمان", "مدمن"],
+ ["سجاير", "تدخين"]].forEach(function (g) {
+  var stems = g.map(function (w) { return stemWord(normalize(w)); });
+  g.forEach(function (w) {
+    var key = stemWord(normalize(w));
+    STRONG_SYN_BY_STEM[key] = (STRONG_SYN_BY_STEM[key] || []).concat(stems);
+  });
+});
 function matchLevel(qtok, words) {
-  var qs = stemWord(qtok), i;
-  for (i = 0; i < words.length; i++) if (stemWord(words[i]) === qs) return 3;
-  for (i = 0; i < words.length; i++) if (wordMatch(qtok, words[i])) return 2;
-  var terms = synonymTerms(qtok);
-  for (i = 0; i < terms.length; i++)
-    for (var j = 0; j < words.length; j++)
-      if (stemWord(words[j]) === terms[i]) return 1;
-  return 0;
+  /* واو/فاء العطف ملزوقة في الكلمة: وحرارته، والطيبات، فالختان */
+  var variants = [qtok];
+  if (qtok.length >= 6 && (qtok.charAt(0) === "و" || qtok.charAt(0) === "ف"))
+    variants.push(qtok.slice(1));
+  var best = 0;
+  variants.forEach(function (v) {
+    var qs = stemWord(v), i, k;
+    for (i = 0; i < words.length; i++) if (stemWord(words[i]) === qs) { best = 3; return; }
+    if (best < 2) {
+      for (i = 0; i < words.length; i++) if (wordMatch(v, words[i])) { best = 2; break; }
+    }
+    if (best < 2) {
+      var strong = STRONG_SYN_BY_STEM[qs] || [];
+      for (i = 0; i < strong.length && best < 2; i++)
+        for (k = 0; k < words.length; k++)
+          if (stemWord(words[k]) === strong[i]) { best = 2; break; }
+    }
+    if (best < 1) {
+      var terms = synonymTerms(v);
+      for (i = 0; i < terms.length && best < 1; i++)
+        for (k = 0; k < words.length; k++)
+          if (stemWord(words[k]) === terms[i]) { best = 1; break; }
+    }
+  });
+  return best;
 }
 function expandTokens(q) {
   var toks = tokensOf(q), seen = {}, out = [];
@@ -148,11 +238,24 @@ function phraseMatches(phrase, qtoks) {
 }
 var IGNORE = {};
 (M.ignoreTokens || []).forEach(function (w) { IGNORE[normalize(w)] = 1; });
+var EXTRA_HEALTH_WORDS = ["متلازمة", "غثيان", "ترجيع", "انسولين", "هبوط", "دوالي", "تشوه", "شلل"];
 function isHealthRelated(q) {
   var toks = expandTokens(q).filter(function (t) { return !IGNORE[t]; });
-  for (var i = 0; i < (M.healthWords || []).length; i++)
-    if (phraseMatches(M.healthWords[i], toks)) return true;
+  var words = (M.healthWords || []).concat(EXTRA_HEALTH_WORDS);
+  for (var i = 0; i < words.length; i++)
+    if (phraseMatches(words[i], toks)) return true;
   return false;
+}
+/* نية خارج الصحة صريحة (شراء/رياضة/ترفيه). الصريحة جدًا (ماتش، سعر
+   الدولار، شراء موبايل) بتتفحص بدري عشان كلمة شبه صحية بالصدفة
+   (الأهلي/أهلي) ما تجاوبش غلط، والباقي بعد فشل المطابقة عشان السؤال
+   الصحي اللي فيه كلمة من دول وله إجابة يجاوب عادي. */
+function isOffTopicIntent(q, early) {
+  var nq = normalize(q);
+  if (/(اشتري|شراء|سعر|بكام|احسن نوع).*(موبايل|عربيه|شقه|لاب|كمبيوتر|دهب|دولار|تلفزيون)/.test(nq) ||
+      /(ماتش|قصيده|اغنيه|حظك|البرج|سعر الدولار|سعر الدهب)/.test(nq)) return true;
+  if (early) return false;
+  return /(كوره|فيلم|مسلسل)/.test(nq);
 }
 /* عبارة مفتاحية متغطية لو كل كلماتها المميزة متطابقة مستوى ≥2 */
 function keywordPhrasesCovered(phrases, distinctive) {
@@ -183,7 +286,11 @@ function seqIn(needle, hay) {
   return h.indexOf(" " + needle.join(" ") + " ") !== -1;
 }
 
-/* ================= نقاط الموضوعات والشائعات والأيام ================= */
+/* ================= نقاط الموضوعات والشائعات والأيام =================
+   عقوبة الكلمة غير المتطابقة صغيرة (-2.5): السؤال الحكائي الطويل فيه
+   كلمات قصة كتير، والعقوبة الكبيرة كانت بتوقع الموضوع الصح تحت العتبة
+   رغم وجود كلمته المميزة. الحماية من الرد الغلط بتيجي من عتبة النقاط
+   ومنطق الغموض، مش من معاقبة طول الجملة. */
 var MAIN_SHORT = M.mainShortTitles || {};
 function topicScoreDetail(t, q) {
   var ct = contentTokens(q);
@@ -202,7 +309,7 @@ function topicScoreDetail(t, q) {
     var lk = matchLevel(tok, kwWords); if (lk) best = Math.max(best, [0, 6, 7, 8][lk]);
     var lc = matchLevel(tok, catWords); if (lc) best = Math.max(best, [0, 3, 3, 4][lc]);
     var lh = matchLevel(tok, shortWords); if (lh) best = Math.max(best, [0, 2, 2, 3][lh]);
-    if (best > 0) { score += best; matched++; } else score -= 7;
+    if (best > 0) { score += best; matched++; } else score -= 2.5;
   });
   if (ct.distinctive.length && matchLevel(ct.distinctive[0], titleWords) >= 2) score += 3;
   score += genericBonus(ct.generic, titleWords.concat(subWords));
@@ -234,7 +341,7 @@ function rumorScoreDetail(r, q) {
     var lk = matchLevel(tok, kwWords); if (lk) best = Math.max(best, [0, 6, 7, 8][lk]);
     var lr = matchLevel(tok, rumorWords); if (lr) best = Math.max(best, [0, 4, 5, 6][lr]);
     var lc = matchLevel(tok, catWords); if (lc) best = Math.max(best, 3);
-    if (best > 0) { score += best; matched++; } else score -= 7;
+    if (best > 0) { score += best; matched++; } else score -= 2.5;
   });
   score += genericBonus(ct.generic, rumorWords.concat(catWords));
   var bonus = 0;
@@ -249,7 +356,7 @@ function worldDayScoreDetail(w, q) {
   var score = 0, matched = 0;
   ct.distinctive.forEach(function (tok) {
     var l = matchLevel(tok, nameWords);
-    if (l) { score += [0, 8, 8, 10][l]; matched++; } else score -= 7;
+    if (l) { score += [0, 8, 8, 10][l]; matched++; } else score -= 2.5;
   });
   score += genericBonus(ct.generic, nameWords);
   return { item: w, score: score, matched: matched };
@@ -259,32 +366,113 @@ function ranked(list, scorer, q, minScore) {
     .filter(function (r) { return r.score >= minScore && r.matched >= 1; })
     .sort(function (a, b) { return b.score - a.score; });
 }
-/* إجابات نجم المعتمدة */
+/* إجابات نجم المعتمدة — مطابقة موزونة بندرة الكلمة (IDF):
+   الكلمة النادرة في كل محتوى التطبيق (الطيبات، ختان، كيتو، لولب...)
+   وزنها عالي وتكفي تقريبًا لوحدها، والكلمة الشائعة (سكر، طفل، فحص)
+   وزنها أقل، وكلمات الحكاية حوالين الموضوع ما بتخففش النتيجة.
+   القبول: تطابق حرفي، أو نسبة قديمة ≥0.6 للسؤال المباشر، أو دليل
+   حكائي: نقاط عالية + كلمة نادرة متطابقة + فارق واضح عن أقرب إجابة
+   تانية، عشان ما نردش بأقرب إجابة غلط. */
+var IDF_CACHE = null, IDF_KEY = "", LAST_APPROVED_CANDS = [];
+function ensureIdf() {
+  var key = D.approvedAnswers.length + "/" + D.topics.length + "/" + D.rumors.length;
+  if (IDF_CACHE && IDF_KEY === key) return IDF_CACHE;
+  var df = {}, docs = [];
+  D.approvedAnswers.forEach(function (a) { docs.push(a.question + " " + (a.keywords || "")); });
+  D.topics.forEach(function (t) {
+    docs.push(t.title + " " + t.sub + " " + t.cat + " " + (t.short || "") + " " + (t.keywords || []).join(" "));
+  });
+  D.rumors.forEach(function (r) { docs.push(r.rumor + " " + r.cat + " " + (r.keywords || []).join(" ")); });
+  D.worldDays.forEach(function (w) { docs.push(w.name); });
+  docs.forEach(function (d) {
+    var seen = {};
+    contentTokens(d).distinctive.forEach(function (t) {
+      var s = stemWord(t);
+      if (!seen[s]) { seen[s] = 1; df[s] = (df[s] || 0) + 1; }
+    });
+  });
+  IDF_CACHE = { df: df, n: docs.length };
+  IDF_KEY = key;
+  return IDF_CACHE;
+}
+var WEIGHT_CACHE = {};
+function tokenWeight(tok) {
+  var s = stemWord(tok), x = ensureIdf();
+  /* واو عطف ملزوقة بس لو الجذع من غيرها موجود فعلًا (ويلسون مش واو عطف) */
+  if (!x.df[s] && s.length >= 6 && (s.charAt(0) === "و" || s.charAt(0) === "ف") &&
+      x.df[stemWord(s.slice(1))]) s = stemWord(s.slice(1));
+  if (WEIGHT_CACHE[s]) return WEIGHT_CACHE[s];
+  var df = x.df[s] || 0;
+  if (!df) {
+    /* صيغة عامية قريبة من كلمة في المحتوى (ركبتي/ركبة): خد ندرتها هي */
+    for (var k in x.df) {
+      if (k.charAt(0) === s.charAt(0) && Math.abs(k.length - s.length) <= 1 && editDist(k, s) <= 1)
+        df = Math.max(df, x.df[k]);
+    }
+  }
+  var idf = Math.log((x.n + 1) / (df + 1));
+  /* كلمة مش موجودة في المحتوى واتطابقت تقريبيًا: وزنها ما يعلاش عن كده */
+  var out = { df: df, w: df === 0 ? Math.min(idf, 3.5) : idf };
+  WEIGHT_CACHE[s] = out;
+  return out;
+}
 function approvedMatch(q) {
   var ct = contentTokens(q);
   if (!ct.distinctive.length) return null;
-  var nq = normalize(q), best = null;
+  var nq = normalize(q), cands = [];
   D.approvedAnswers.forEach(function (a) {
-    var words = tokensOf(a.question + " " + (a.keywords || ""));
-    var matched = 0;
-    ct.distinctive.forEach(function (tok) { if (matchLevel(tok, words) >= 2) matched++; });
+    var qWordsAll = tokensOf(a.question), kwWords = tokensOf(a.keywords || "");
+    var matched = 0, score = 0, rareExact = false;
+    ct.distinctive.forEach(function (tok) {
+      var lq = matchLevel(tok, qWordsAll), lk = matchLevel(tok, kwWords);
+      var level = Math.max(lq, lk);
+      if (!level) return;
+      matched++;
+      var tw = tokenWeight(tok);
+      var levelFactor = level === 3 ? 1 : level === 2 ? 0.85 : 0.45;
+      /* التطابق في صيغة السؤال نفسه أقوى من التطابق في الكلمات المفتاحية */
+      var placeFactor = lq >= lk ? 1.15 : 0.8;
+      score += tw.w * levelFactor * placeFactor;
+      if (level >= 2 && tw.df >= 1 && tw.df <= 5) rareExact = true;
+    });
     if (!matched) return;
-    var ratio = matched / ct.distinctive.length;
-    if (ratio < 0.6) return;
-    var exact = normalize(a.question) === nq;
     var qWords = contentTokens(a.question).distinctive;
     var coverage = qWords.length
       ? qWords.filter(function (w) { return ct.distinctive.some(function (t) { return matchLevel(t, [w]) >= 2; }); }).length / qWords.length
       : 0;
-    var cand = { item: a, matched: matched, ratio: ratio, exact: exact, coverage: coverage,
-                 strong: exact || (matched >= 2 && ratio >= 0.75) };
-    if (!best ||
-        (cand.exact && !best.exact) ||
-        (cand.exact === best.exact && cand.ratio > best.ratio) ||
-        (cand.exact === best.exact && cand.ratio === best.ratio && cand.matched > best.matched) ||
-        (cand.exact === best.exact && cand.ratio === best.ratio && cand.matched === best.matched && cand.coverage > best.coverage))
-      best = cand;
+    var qStems = {};
+    qWords.forEach(function (w) { qStems[stemWord(w)] = 1; });
+    cands.push({ item: a, matched: matched, ratio: matched / ct.distinctive.length,
+                 exact: normalize(a.question) === nq, coverage: coverage,
+                 score: score, rareExact: rareExact, strong: false, qStems: qStems });
   });
+  if (!cands.length) return null;
+  cands.sort(function (x, y) {
+    if (x.exact !== y.exact) return x.exact ? -1 : 1;
+    if (y.score !== x.score) return y.score - x.score;
+    if (y.ratio !== x.ratio) return y.ratio - x.ratio;
+    return y.coverage - x.coverage;
+  });
+  var best = cands[0];
+  /* الفارق بيتحسب عن أقرب إجابة لموضوع مختلف: إجابتين لنفس الموضوع
+     (ختان الإناث: أضراره/تجريمه) تعادلهم ما يمنعش القبول */
+  var second = null;
+  for (var ci = 1; ci < cands.length; ci++) {
+    var inter = 0, bestKeys = Object.keys(best.qStems), candKeys = Object.keys(cands[ci].qStems);
+    candKeys.forEach(function (k) { if (best.qStems[k]) inter++; });
+    var overlap = inter / Math.max(1, Math.min(bestKeys.length, candKeys.length));
+    if (overlap < 0.5) { second = cands[ci]; break; }
+  }
+  var marginOk = !second || best.score - second.score >= 1.5 || best.score >= second.score * 1.2 ||
+    (best.score >= 9 && best.score - second.score >= 0.9);
+  var narrative = best.score >= 6 && best.rareExact && marginOk;
+  var qualifies = best.exact || best.ratio >= 0.6 || narrative ||
+    (best.matched >= 2 && best.score >= 7 && marginOk);
+  LAST_APPROVED_CANDS = cands.slice(0, 5);
+  if (!qualifies) return null;
+  best.strong = best.exact || (best.matched >= 2 && best.ratio >= 0.75) || narrative ||
+    (best.matched >= 2 && best.ratio >= 0.6 && best.score >= 5.5) ||
+    (best.matched === 1 && best.ratio === 1 && best.rareExact && best.score >= 5 && marginOk);
   return best;
 }
 
@@ -364,7 +552,9 @@ function campaignReply(q) {
   var bestAxis = null;
   axisList.forEach(function (axis) {
     var aw = tokensOf(axis).filter(function (w) {
-      return !isGenericToken(w) && stemWord(w) !== stemWord("سلامه") && w !== "المحور" && !/^(الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)$/.test(w);
+      /* «غذاء/نظام» حشو في أسئلة نجم لكنها كلمات موضوع في أسماء المحاور */
+      var formWord = stemWord(w) === stemWord("غذاء") || stemWord(w) === stemWord("نظام");
+      return (!isGenericToken(w) || formWord) && stemWord(w) !== stemWord("سلامه") && w !== "المحور" && !/^(الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)$/.test(w);
     });
     if (!aw.length) return;
     var matched = aw.filter(function (w) {
@@ -378,7 +568,7 @@ function campaignReply(q) {
     var actionWord = /(مكافحه|نكافح|وقايه|منع|حمايه|سلامه)/.test(nq);
     var ctxWord = (RULES.campaignContextWords || []).some(function (w) { return nq.indexOf(normalize(w)) !== -1; });
     var genericHit = ct.generic.some(function (t) { return matchLevel(t, tokensOf(axis)) >= 2; });
-    var auto = isAuto && strict && (genericHit || actionWord || ctxWord || ct.distinctive.length <= aw.length + 1);
+    var auto = isAuto && strict && aw.length >= 2 && (genericHit || actionWord || ctxWord || ct.distinctive.length <= aw.length + 1);
     if (!(strict && (context || auto)) && !flexible) return;
     var score = matched * 10 - missing * 3 + (genericHit ? 2 : 0);
     if (!bestAxis || score > bestAxis.score) bestAxis = { axis: axis, score: score };
@@ -627,15 +817,39 @@ function saveUnknownQuestion(q) {
   } catch (e) { /* الحفظ المحلي اختياري */ }
   flushUnknownQuestions();
 }
+/* اسم مرض/متلازمة مش موجود في المحتوى (مارفان، بهجت): مجهول فعلًا،
+   ما نردش بأقرب إجابة عن كلمة تانية في الجملة */
+function unknownDiseaseName(q) {
+  var toks = tokensOf(q);
+  for (var i = 0; i + 1 < toks.length; i++) {
+    if (toks[i] === "متلازمه" || toks[i] === "مرض") {
+      var name = toks[i + 1];
+      if (name.length >= 4 && !isGenericToken(name) && tokenWeight(name).df === 0) return true;
+    }
+  }
+  return false;
+}
 function nigmReply(q) {
   var nq = normalize(q), ct = contentTokens(q);
   /* 1) طوارئ */
   for (var i = 0; i < (M.emergencyWords || []).length; i++)
     if (nq.indexOf(normalize(M.emergencyWords[i])) !== -1)
       return { kind: "emergency", html: TPL.emergencyHtml };
+  if (/(بلع|شرب).*(دوا|حبوب|حبه|سم|كلور|مبيد|بطاريه)/.test(nq))
+    return { kind: "emergency", html: TPL.emergencyHtml };
   /* 2) تحية قصيرة */
   if (tokensOf(q).length <= 4 && /^(سلام|اهلا|هاي|مرحبا|صباح|مساء|ازيك|عامل ايه|اخبارك)/.test(nq))
     return { kind: "greeting", html: TPL.greetingHtml };
+  /* 2ب) خارج الصحة صراحة */
+  if (isOffTopicIntent(q, true)) return { kind: "refused", html: TPL.refusedHtml };
+  if (unknownDiseaseName(q)) {
+    saveUnknownQuestion(q);
+    var note0 = NIGM_SYNC.unknownEndpoint
+      ? "سؤالك اتسجل وهيتبعت للمراجعة عشان نضيف إجابته الموثقة، من غير أي بيانات شخصية."
+      : "سؤالك اتحفظ على جهازك بس، من غير ما يتبعت لأي مكان.";
+    return { kind: "unknown-health", html: TPL.unknownHealthHtml.replace("{suggestionsHtml}", "") +
+      '<p class="recorded-note">' + note0 + "</p>" };
+  }
   var approved = approvedMatch(q);
   /* 3) يوم عالمي بعلامة صريحة */
   var worldExplicit = /(يوم عالمي|اليوم العالمي|اسبوع عالمي|الاسبوع العالمي|يوم دولي|اليوم الدولي|شهر التوعيه|امتي اليوم|امتي الاسبوع|تاريخ اليوم|معاد اليوم|يوم ايه|اسبوع ايه)/.test(nq);
@@ -689,7 +903,7 @@ function nigmReply(q) {
   /* 10) بلا كلمات مميزة */
   if (!ct.distinctive.length) return { kind: "unclear", html: TPL.unclearHtml };
   /* 11) صحي مجهول: من غير تخمين، حفظ محلي، توجيه للخطوط */
-  if (isHealthRelated(q)) {
+  if (!isOffTopicIntent(q) && isHealthRelated(q)) {
     saveUnknownQuestion(q);
     var nearTopics = ranked(D.topics, topicScoreDetail, q, 1).slice(0, 3);
     var sugg = "";
@@ -1250,6 +1464,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = { normalize: normalize, nigmReply: nigmReply, contentTokens: contentTokens,
     topicScoreDetail: topicScoreDetail, rumorScoreDetail: rumorScoreDetail,
     approvedMatch: approvedMatch, isHealthRelated: isHealthRelated, data: D,
+    lastApprovedCands: function () { return LAST_APPROVED_CANDS; },
     syncAnswersOnline: syncAnswersOnline, flushUnknownQuestions: flushUnknownQuestions,
     syncOnline: syncOnline,
     mergeAnswers: mergeAnswers, saveUnknownQuestion: saveUnknownQuestion, NIGM_SYNC: NIGM_SYNC,
