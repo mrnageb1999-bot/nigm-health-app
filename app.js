@@ -1147,7 +1147,7 @@ function renderHome() {
     "<h3>" + esc(h.rumorsTile.title) + "</h3><p>" + esc(h.rumorsTile.description) + "</p>" +
     '<span class="tile-open">افتح الرد على الشائعات ←</span></button>' +
     '<button type="button" class="tile news" data-nav="news"><span class="tile-num">٣</span>' +
-    "<h3>أخبار ومقالات صحية</h3><p>أحدث أخبار الصحة من مصادر رسمية، ومقالات توعية تقراها هنا</p>" +
+    "<h3>أخبار ومقالات صحية</h3><p>أخبار الصحة في مصر من مصادر رسمية، ومقالات توعية تقراها هنا</p>" +
     '<span class="tile-open">افتح الأخبار والمقالات ←</span></button></div>' +
     '<div class="hotlines" role="group" aria-label="' + esc(h.hotlinesGroupLabel) + '">' +
     h.hotlines.map(function (x) {
@@ -1390,17 +1390,29 @@ var NEWS_LINKS = [
   { title: "أخبار مبادرات 100 مليون صحة",
     desc: "الموقع الرسمي للمبادرات الرئاسية: أخبارها وخدماتها ومواعيدها",
     source: "100 مليون صحة — وزارة الصحة والسكان", url: "https://www.100millionseha.eg/" },
-  { title: "أخبار منظمة الصحة العالمية بالعربي",
-    desc: "بيانات وأخبار المنظمة الصحية العالمية باللغة العربية",
-    source: "منظمة الصحة العالمية", url: "https://www.who.int/ar/news" },
-  { title: "أخبار المكتب الإقليمي لشرق المتوسط",
-    desc: "أخبار منظمة الصحة العالمية لإقليم شرق المتوسط، ومصر من بلدانه",
-    source: "منظمة الصحة العالمية — شرق المتوسط", url: "https://www.emro.who.int/ar/media/news/" },
-  { title: "صحائف وقائع منظمة الصحة العالمية",
-    desc: "ملخصات موثقة عن الأمراض والموضوعات الصحية بالعربي",
-    source: "منظمة الصحة العالمية", url: "https://www.who.int/ar/news-room/fact-sheets" }
+  { title: "منظمة الصحة العالمية — مصر",
+    desc: "صفحة المنظمة عن مصر: برامجها وبياناتها الصحية عن البلد",
+    source: "منظمة الصحة العالمية — مصر", url: "https://www.who.int/countries/egy" }
 ];
 var WHO_NEWS_RSS = "https://www.who.int/rss-feeds/news-arabic.xml";
+/* الأخبار الحية مرتبطة بمصر بس (طلب محمود 2027-01-01): بنصفّي خلاصة
+   منظمة الصحة العالمية العربية بكلمات مفتاحية مصرية على العنوان والوصف،
+   والأخبار العالمية العامة ما بتتعرضش. «شرق المتوسط» لوحدها مش كفاية،
+   لازم الخبر يمس مصر فعلًا. الجذوع دي بصيغتها بعد normalize (ة=ه، ى=ي). */
+var EGYPT_NEWS_STEMS = [
+  "مصر", "قاهره", "جيزه", "اسكندريه", "دقهليه", "منصوره", "بلقاس",
+  "دمياط", "بورسعيد", "اسماعيليه", "سويس", "اسيوط", "سوهاج", "منيا",
+  "بني سويف", "فيوم", "قليوبيه", "محافظه البحيره", "كفر الشيخ", "اقصر",
+  "اسوان", "مطروح", "عريش", "سيناء", "غردقه", "شرم الشيخ", "منوفيه",
+  "وزاره الصحه والسكان", "100 مليون صحه", "حياه كريمه", "egypt", "cairo"
+];
+function isEgyptNews(n) {
+  var text = normalize((n && n.title || "") + " " + (n && n.desc || ""));
+  if (!text) return false;
+  for (var i = 0; i < EGYPT_NEWS_STEMS.length; i++)
+    if (text.indexOf(EGYPT_NEWS_STEMS[i]) !== -1) return true;
+  return false;
+}
 /* مقالات توعية أصلية مكتوبة للتطبيق، من مواضيعه الموثقة،
    والمصدر ورا زرار «المصدر» زي باقي التطبيق */
 var ARTICLES = [
@@ -1491,13 +1503,14 @@ function renderNews() {
     st.articleId = null;
   }
   html += '<h2 class="page-title">أخبار ومقالات صحية</h2>' +
-    '<p class="page-sub">أخبار الصحة من مصادرها الرسمية، ومقالات توعية أصلية تقراها هنا في التطبيق.</p>' +
+    '<p class="page-sub">أخبار الصحة المرتبطة بمصر من مصادرها الرسمية، ومقالات توعية أصلية تقراها هنا في التطبيق.</p>' +
     '<div class="search-box"><input id="news-search" type="search" aria-label="ابحث في الأخبار والمقالات" ' +
     'placeholder="ابحث عن خبر أو مقال…" value="' + esc(st.query) + '"></div>';
   /* أخبار حية من خلاصة منظمة الصحة العالمية (أونلاين)،
      والروابط الثابتة تحتها بتظهر دايمًا حتى أوفلاين */
-  var feed = (st.feed || []).filter(function (n) { return !q || newsMatches(n.title, q); });
-  html += '<h3 class="page-title news-head">أحدث أخبار منظمة الصحة العالمية</h3>';
+  var feed = (st.feed || []).filter(isEgyptNews)
+    .filter(function (n) { return !q || newsMatches(n.title, q); });
+  html += '<h3 class="page-title news-head">أخبار الصحة المرتبطة بمصر</h3>';
   if (st.feedState === "loading" || st.feedState === "idle")
     html += '<div class="empty-note">بنحمّل أحدث الأخبار…</div>';
   else if (feed.length)
@@ -1508,13 +1521,15 @@ function renderNews() {
         '" target="_blank" rel="noopener">اقرأ الخبر في المتصفح ←</a></article>';
     }).join("");
   else if (st.feedState === "error")
-    html += '<div class="empty-note">الأخبار الحية محتاجة إنترنت. الروابط الرسمية والمقالات تحت شغالة معاك دلوقتي.</div>';
+    html += '<div class="empty-note">الأخبار الحية محتاجة إنترنت. الروابط الرسمية المصرية والمقالات تحت شغالة معاك دلوقتي.</div>';
   else if (q)
-    html += '<div class="empty-note">مفيش خبر حي مطابق لبحثك.</div>';
+    html += '<div class="empty-note">مفيش خبر مرتبط بمصر مطابق لبحثك.</div>';
+  else
+    html += '<div class="empty-note">مفيش أخبار جديدة مرتبطة بمصر دلوقتي. تابع أخبار مصر من الروابط الرسمية اللي تحت.</div>';
   var links = NEWS_LINKS.filter(function (n) {
     return !q || newsMatches(n.title + " " + n.desc + " " + n.source, q);
   });
-  html += '<h3 class="page-title news-head">صفحات الأخبار الرسمية</h3>';
+  html += '<h3 class="page-title news-head">صفحات الأخبار الرسمية المصرية</h3>';
   html += links.length ? links.map(function (n) {
     return '<article class="card news-card"><span class="badge">' + esc(n.source) + "</span>" +
       "<h3>" + esc(n.title) + '</h3><p class="muted">' + esc(n.desc) + "</p>" +
@@ -1547,7 +1562,7 @@ function loadWhoNews() {
   /* آخر أخبار محفوظة تظهر فورًا، والتحديث بيحصل في الخلفية */
   try {
     var cached = JSON.parse(localStorage.getItem("nigm_who_news") || "null");
-    if (cached && cached.length && !st.feed) st.feed = cached;
+    if (cached && cached.length && !st.feed) st.feed = cached.filter(isEgyptNews);
   } catch (e) {}
   if (typeof fetch === "undefined" || typeof DOMParser === "undefined") {
     st.feedState = st.feed ? "done" : "error"; return;
@@ -1563,8 +1578,11 @@ function loadWhoNews() {
       var t = items[i].getElementsByTagName("title")[0];
       var l = items[i].getElementsByTagName("link")[0];
       var d = items[i].getElementsByTagName("pubDate")[0];
+      var ds = items[i].getElementsByTagName("description")[0];
       var title = t ? t.textContent.trim() : "", url = l ? l.textContent.trim() : "";
+      var desc = ds ? ds.textContent.trim() : "";
       if (!title || !/^https:\/\//.test(url)) continue;
+      if (!isEgyptNews({ title: title, desc: desc })) continue;
       var date = "";
       if (d) {
         var dt = new Date(d.textContent);
@@ -1572,7 +1590,8 @@ function loadWhoNews() {
       }
       out.push({ title: title, url: url, date: date });
     }
-    if (!out.length) throw new Error("rss empty");
+    /* مفيش أخبار مصرية في الخلاصة حاليًا دي نتيجة صحيحة، مش خطأ:
+       بتتعرض ملحوظة واضحة والروابط الرسمية المصرية هي الأساس */
     st.feed = out; st.feedState = "done";
     try { localStorage.setItem("nigm_who_news", JSON.stringify(out)); } catch (e) {}
     if (state.view === "news" && !state.news.articleId) renderNews();
@@ -1828,7 +1847,7 @@ if (typeof module !== "undefined" && module.exports) {
     syncOnline: syncOnline,
     mergeAnswers: mergeAnswers, saveUnknownQuestion: saveUnknownQuestion, NIGM_SYNC: NIGM_SYNC,
     aiAsk: aiAsk, nearestApprovedAnswers: nearestApprovedAnswers, NIGM_AI: NIGM_AI,
-    campaignMessages: CAMP_MESSAGES, articles: ARTICLES, newsLinks: NEWS_LINKS,
+    campaignMessages: CAMP_MESSAGES, articles: ARTICLES, newsLinks: NEWS_LINKS, isEgyptNews: isEgyptNews,
     renderNews: renderNews, renderHome: renderHome, state: state };
 }
 })();
