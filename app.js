@@ -1,4 +1,4 @@
-/* نجم الصحة — نسخة مستقلة (ويب + APK) — بتشتغل أوفلاين من file:// من غير أي خادم */
+/* المثقف الصحي — نسخة مستقلة (ويب + APK) — بتشتغل أوفلاين من file:// من غير أي خادم */
 (function () {
 "use strict";
 var D = (typeof NIGM_DATA !== "undefined") ? NIGM_DATA : null;
@@ -1139,8 +1139,8 @@ function backHomeBtn() {
 function renderHome() {
   var h = UI.hero;
   $("view").innerHTML =
-    '<div class="brand"><img src="assets/nigm-logo.jpg" alt="لوجو نجم الصحة">' +
-    '<div><div class="brand-name">نجم الصحة</div><div class="brand-tag">اتأكد قبل ما تنشرها</div></div></div>' +
+    '<div class="brand"><img src="assets/nigm-logo.jpg" alt="لوجو المثقف الصحي">' +
+    '<div><div class="brand-name">المثقف الصحي</div><div class="brand-tag">اتأكد قبل ما تنشرها</div></div></div>' +
     '<div class="tiles" role="group" aria-label="' + esc(h.tilesGroupLabel) + '">' +
     '<button type="button" class="tile topics" data-nav="topics"><span class="tile-num">١</span>' +
     "<h3>" + esc(h.topicsTile.title) + "</h3><p>" + esc(h.topicsTile.description) + "</p>" +
@@ -1162,7 +1162,7 @@ function renderHome() {
     '<span class="source-item"><img src="assets/who-logo.svg" alt="شعار منظمة الصحة العالمية">منظمة الصحة العالمية</span>' +
     "</div>" +
     '<div class="contact-line">للشكاوى والاقتراحات: ' +
-    '<a class="contact-mail" href="mailto:mrnageb1999@gmail.com?subject=%D8%B4%D9%83%D9%88%D9%89%20%D8%A3%D9%88%20%D8%A7%D9%82%D8%AA%D8%B1%D8%A7%D8%AD%20%E2%80%94%20%D9%86%D8%AC%D9%85%20%D8%A7%D9%84%D8%B5%D8%AD%D8%A9" aria-label="ابعت بريد إلكتروني للشكاوى والاقتراحات">mrnageb1999@gmail.com</a></div></div>';
+    '<a class="contact-mail" href="mailto:mrnageb1999@gmail.com?subject=%D8%B4%D9%83%D9%88%D9%89%20%D8%A3%D9%88%20%D8%A7%D9%82%D8%AA%D8%B1%D8%A7%D8%AD%20%E2%80%94%20%D8%A7%D9%84%D9%85%D8%AB%D9%82%D9%81%20%D8%A7%D9%84%D8%B5%D8%AD%D9%8A" aria-label="ابعت بريد إلكتروني للشكاوى والاقتراحات">mrnageb1999@gmail.com</a></div></div>';
 }
 /* ---------- الموضوعات ---------- */
 function sectionCards(s) { return D.topics.filter(function (t) { return t.cat === s.title; }); }
@@ -1550,7 +1550,7 @@ function renderNews() {
   var arts = ARTICLES.filter(function (a) {
     return !q || newsMatches(a.title + " " + a.summary + " " + a.cat, q);
   });
-  html += '<h3 class="page-title news-head">مقالات توعية من نجم الصحة</h3>';
+  html += '<h3 class="page-title news-head">مقالات توعية من المثقف الصحي</h3>';
   html += arts.length ? arts.map(function (a) {
     return '<button type="button" class="card topic-card-btn article-btn" data-article="' + esc(a.id) + '">' +
       '<span class="badge">' + esc(a.cat) + "</span><h3>" + esc(a.title) + "</h3>" +
