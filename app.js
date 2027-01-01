@@ -1638,6 +1638,43 @@ var currentSpeechToken = 0;
 /* عبارات ثابتة بصوت محمود المستنسخ (ترحيب وانتظار) */
 var NIGM_VOICE = { greeting: "assets/voice/greeting.mp3", waiting: "assets/voice/waiting.mp3" };
 var currentVoiceClip = null;
+/* سرعة تشغيل الرد الصوتي: 1x ثم 1.5x ثم 2x، وبتفضل ثابتة للردود اللي بعدها */
+var SPEECH_RATES = [1, 1.5, 2];
+var speechRateIndex = 0;
+try {
+  var savedSpeechRate = parseFloat(localStorage.getItem("nigm_speech_rate"));
+  var savedSpeechRateIndex = SPEECH_RATES.indexOf(savedSpeechRate);
+  if (savedSpeechRateIndex >= 0) speechRateIndex = savedSpeechRateIndex;
+} catch (e) {}
+var currentSpokenText = "";
+function speechRate() { return SPEECH_RATES[speechRateIndex]; }
+function speechRateLabel() { return speechRate() + "x"; }
+function updateSpeedButtons() {
+  if (typeof document === "undefined" || !document.querySelectorAll) return;
+  var buttons = document.querySelectorAll(".speed-btn");
+  for (var i = 0; i < buttons.length; i++) {
+    var label = buttons[i].querySelector("span");
+    if (label) label.textContent = speechRateLabel();
+    buttons[i].setAttribute("aria-label", "سرعة تشغيل الرد " + speechRateLabel() + "، دوس لتغييرها");
+    buttons[i].setAttribute("title", "سرعة الرد: " + speechRateLabel());
+  }
+}
+function cycleSpeechRate() {
+  speechRateIndex = (speechRateIndex + 1) % SPEECH_RATES.length;
+  try { localStorage.setItem("nigm_speech_rate", String(speechRate())); } catch (e) {}
+  updateSpeedButtons();
+  if (currentVoiceClip) {
+    try {
+      currentVoiceClip.playbackRate = speechRate();
+      if ("preservesPitch" in currentVoiceClip) currentVoiceClip.preservesPitch = true;
+    } catch (e) {}
+  } else if (currentSpeechButton && currentSpokenText && speechOutputSupported() &&
+      window.speechSynthesis.speaking) {
+    /* صوت الجهاز ما بيغيرش سرعته وهو شغال، فنعيد نفس الرد بالسرعة الجديدة */
+    speakText(currentSpokenText, currentSpeechButton, true);
+  }
+  return speechRate();
+}
 
 function recognitionConstructor() {
   if (typeof window === "undefined") return null;
@@ -1668,8 +1705,6 @@ function updateMicButton() {
   mic.setAttribute("aria-pressed", recognitionListening ? "true" : "false");
   mic.setAttribute("aria-label", recognitionListening ? "إيقاف الريكورد وبعت السؤال" :
     supported ? "اسأل نجم بريكورد صوتي" : "السؤال بالريكورد غير متاح هنا");
-  var label = mic.querySelector("span");
-  if (label) label.textContent = recognitionListening ? "إيقاف" : "ريكورد";
 }
 var SPEECH_HOTLINES = ["105", "106", "122", "123", "137", "15115", "15300", "15335",
   "16000", "16023", "16328", "16474", "16602"];
@@ -1809,38 +1844,42 @@ function stopSpeaking() {
   }
   if (currentSpeechButton) setSpeechButtonState(currentSpeechButton, false);
   currentSpeechButton = null;
+  currentSpokenText = "";
   if (speechOutputSupported()) {
     try { window.speechSynthesis.cancel(); } catch (e) {}
   }
 }
-function speakText(text, button) {
+function speakText(text, button, forceRestart) {
   var parts = splitSpeechText(text);
   if (!parts.length) return false;
   if (!speechOutputSupported()) {
     toast("الرد بالصوت مش متاح على الجهاز ده، لكن الرد مكتوب قدامك.");
     return false;
   }
-  if (button && currentSpeechButton === button) { stopSpeaking(); return false; }
+  if (!forceRestart && button && currentSpeechButton === button) { stopSpeaking(); return false; }
   stopSpeaking();
   var token = ++currentSpeechToken;
   currentSpeechButton = button || null;
+  currentSpokenText = text;
   setSpeechButtonState(currentSpeechButton, true);
   parts.forEach(function (part, index) {
     var utterance = new window.SpeechSynthesisUtterance(part);
     var voice = pickArabicVoice();
     utterance.lang = voice && voice.lang ? voice.lang : "ar-EG";
-    utterance.rate = 0.92;
+    utterance.rate = 0.92 * speechRate();
     utterance.pitch = 0.95;
     if (voice) utterance.voice = voice;
     utterance.onend = function () {
       if (token !== currentSpeechToken || index !== parts.length - 1) return;
       setSpeechButtonState(currentSpeechButton, false);
       currentSpeechButton = null;
+      currentSpokenText = "";
     };
     utterance.onerror = function () {
       if (token !== currentSpeechToken) return;
       setSpeechButtonState(currentSpeechButton, false);
       currentSpeechButton = null;
+      currentSpokenText = "";
     };
     window.speechSynthesis.speak(utterance);
   });
@@ -1853,6 +1892,10 @@ function playVoiceClip(src, button) {
   var token = ++currentSpeechToken;
   var audio;
   try { audio = new Audio(src); } catch (e) { return false; }
+  try {
+    audio.playbackRate = speechRate();
+    if ("preservesPitch" in audio) audio.preservesPitch = true;
+  } catch (e) {}
   currentVoiceClip = audio;
   currentSpeechButton = button || null;
   setSpeechButtonState(currentSpeechButton, true);
@@ -1945,6 +1988,10 @@ function playAnswerAudio(question, spokenText, button) {
     if (token !== currentSpeechToken) return;
     var audio;
     try { audio = new Audio(src); } catch (e) { fallback(); return; }
+    try {
+      audio.playbackRate = speechRate();
+      if ("preservesPitch" in audio) audio.preservesPitch = true;
+    } catch (e) {}
     currentVoiceClip = audio;
     audio.addEventListener("ended", function () {
       if (isObjectUrl && typeof URL !== "undefined" && URL.revokeObjectURL) URL.revokeObjectURL(src);
@@ -1984,7 +2031,8 @@ function playAnswerAudio(question, spokenText, button) {
 var ACTION_ICONS = {
   speak: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4Zm13.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15Zm-2-7.6v2.1a6 6 0 0 1 0 11v2.1a8 8 0 0 0 0-15.2Z"/></svg>',
   source: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h11l5 5v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm10 1.5V9h4.5L15 4.5ZM8 13h8v2H8v-2Zm0 4h5v2H8v-2Z"/></svg>',
-  copy: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 8h12v13H8zM4 4h12v2H6v11H4z"/></svg>'
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 8h12v13H8zM4 4h12v2H6v11H4z"/></svg>',
+  speed: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V4Zm1 3.2 5.6 5.6-1.4 1.4-5.6-5.6L13 7.2ZM11 19a2 2 0 1 1 2-2 2 2 0 0 1-2 2Z"/></svg>'
 };
 function actionButton(icon, label, ariaLabel) {
   var button = document.createElement("button");
@@ -2029,6 +2077,12 @@ function decorateBotMessage(div, html, autoSpeak, voiceClip, voiceQuestion) {
       else speakText(spokenText, speakButton);
     });
     bar.appendChild(speakButton);
+    var speedButton = actionButton("speed", speechRateLabel(),
+      "سرعة تشغيل الرد " + speechRateLabel() + "، دوس لتغييرها");
+    speedButton.classList.add("speed-btn");
+    speedButton.setAttribute("title", "سرعة الرد: " + speechRateLabel());
+    speedButton.addEventListener("click", cycleSpeechRate);
+    bar.appendChild(speedButton);
   }
   var sourceDetails = div.querySelector("details.msg-source");
   var sourceBody = null;
@@ -2071,7 +2125,7 @@ function recognitionErrorMessage(error) {
   if (error === "network")
     return "التعرف على الصوت محتاج نت. جرّب تاني أو اكتب سؤالك.";
   if (error === "no-speech")
-    return "ما سمعتش سؤال واضح. دوس ريكورد واتكلم تاني، أو اكتب سؤالك.";
+    return "ما سمعتش سؤال واضح. دوس الميكروفون واتكلم تاني، أو اكتب سؤالك.";
   return "حصلت مشكلة في الريكورد. جرّب تاني أو اكتب سؤالك ونجم هيرد.";
 }
 function stopVoiceInput(sendTranscript) {
@@ -2138,7 +2192,7 @@ function toggleVoiceInput() {
       setVoiceStatus("وصل سؤالك، نجم بيرد عليك.", false);
       askNigm(transcript, { fromVoice: true });
     } else if (wasListening || transcript) {
-      setVoiceStatus("ما سمعتش سؤال واضح. دوس ريكورد واتكلم تاني، أو اكتب سؤالك.", false);
+      setVoiceStatus("ما سمعتش سؤال واضح. دوس الميكروفون واتكلم تاني، أو اكتب سؤالك.", false);
     }
   };
   try {
@@ -2415,6 +2469,7 @@ if (typeof module !== "undefined" && module.exports) {
     cleanSpeechText: cleanSpeechText, speechTextFromHtml: speechTextFromHtml,
     splitSpeechText: splitSpeechText, voiceInputSupported: voiceInputSupported,
     speechOutputSupported: speechOutputSupported, pickArabicVoice: pickArabicVoice, NIGM_VOICE: NIGM_VOICE, playVoiceClip: playVoiceClip,
-    sha256Hex: sha256Hex, answerAudioUrl: answerAudioUrl, playAnswerAudio: playAnswerAudio, ANSWER_AUDIO: ANSWER_AUDIO };
+    sha256Hex: sha256Hex, answerAudioUrl: answerAudioUrl, playAnswerAudio: playAnswerAudio, ANSWER_AUDIO: ANSWER_AUDIO,
+    speechRate: speechRate, cycleSpeechRate: cycleSpeechRate, speakText: speakText, stopSpeaking: stopSpeaking };
 }
 })();
