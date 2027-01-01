@@ -1869,16 +1869,16 @@ function playVoiceClip(src, button) {
   return true;
 }
 /* إجابات نجم بصوت شاكر (ar-EG-ShakirNeural): ملف mp3 لكل إجابة معتمدة،
-   بيتحمل أونلاين عند الطلب من مستودع البيانات وبيتخزن في كاش المتصفح
+   بيتحمل أونلاين عند الطلب من Cloudflare Pages وبيتخزن في كاش المتصفح
    بعد أول سماع، بدل ما يتضمّن كله في التطبيق. لو الملف مش موجود أو
    مفيش نت ومش متخزن، الرد بيتقال بصوت الجهاز زي قبل كده.
    الترحيب والانتظار يفضلوا بصوت محمود المستنسخ. */
 var ANSWER_AUDIO = {
-  baseUrl: "https://raw.githubusercontent.com/mrnageb1999-bot/nigm-health-data/main/audio/",
+  baseUrl: "https://nigm-audio.pages.dev/audio/",
   cacheName: "nigm-answer-audio-v1"
 };
 /* SHA-256 مختصر: اسم ملف الإجابة هو أول 16 حرف من هاش نص سؤالها،
-   نفس التسمية اللي اتولدت بيها الملفات في مستودع البيانات */
+   نفس التسمية اللي اتولدت بيها الملفات */
 function sha256Hex(text) {
   var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
     0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,

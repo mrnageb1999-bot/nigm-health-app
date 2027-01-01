@@ -1,8 +1,8 @@
 /* نجم الصحة — Service Worker: تشغيل أوفلاين بعد أول فتح */
-const CACHE = "nigm-health-v18";
-/* صوت إجابات نجم (شاكر): بيتحمل عند الطلب من مستودع البيانات وبيتخزن هنا بعد أول سماع */
+const CACHE = "nigm-health-v19";
+/* صوت إجابات نجم (شاكر): بيتحمل عند الطلب من Cloudflare Pages وبيتخزن هنا بعد أول سماع */
 const AUDIO_CACHE = "nigm-answer-audio-v1";
-const AUDIO_PREFIX = "https://raw.githubusercontent.com/mrnageb1999-bot/nigm-health-data/main/audio/";
+const AUDIO_PREFIX = "https://nigm-audio.pages.dev/audio/";
 const ASSETS = [
   ".",
   "index.html",
