@@ -1620,32 +1620,328 @@ function render() {
 }
 function go(view) { state.view = view; render(); }
 
+
+/* ================= السؤال والرد بالصوت =================
+   التعرف على الكلام بيشتغل في المتصفحات الداعمة (خصوصًا كروم أندرويد)
+   وغالبًا مش متاح جوه WebView الـAPK؛ في الحالة دي الكتابة بتفضل شغالة
+   والزرار بيشرح البديل بدل ما يكسر الشات. */
+var speechRecognition = null;
+var recognitionListening = false;
+var recognitionFinalText = "";
+var recognitionInterimText = "";
+var recognitionHadError = false;
+var currentSpeechButton = null;
+var currentSpeechToken = 0;
+/* عبارات ثابتة بصوت محمود المستنسخ (ترحيب وانتظار) */
+var NIGM_VOICE = { greeting: "assets/voice/greeting.mp3", waiting: "assets/voice/waiting.mp3" };
+var currentVoiceClip = null;
+
+function recognitionConstructor() {
+  if (typeof window === "undefined") return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+function voiceInputSupported() {
+  if (!recognitionConstructor()) return false;
+  if (typeof location !== "undefined" && location.protocol === "file:") return false;
+  return true;
+}
+function speechOutputSupported() {
+  return typeof window !== "undefined" && !!window.speechSynthesis &&
+    typeof window.SpeechSynthesisUtterance !== "undefined";
+}
+function setVoiceStatus(message, listening) {
+  var status = typeof document !== "undefined" ? $("chat-voice-status") : null;
+  if (!status) return;
+  status.textContent = message || "";
+  status.hidden = !message;
+  status.classList.toggle("listening", !!listening);
+}
+function updateMicButton() {
+  var mic = typeof document !== "undefined" ? $("chat-mic") : null;
+  if (!mic) return;
+  var supported = voiceInputSupported();
+  mic.classList.toggle("listening", recognitionListening);
+  mic.classList.toggle("unsupported", !supported);
+  mic.setAttribute("aria-pressed", recognitionListening ? "true" : "false");
+  mic.setAttribute("aria-label", recognitionListening ? "إيقاف الريكورد وبعت السؤال" :
+    supported ? "اسأل نجم بريكورد صوتي" : "السؤال بالريكورد غير متاح هنا");
+  var label = mic.querySelector("span");
+  if (label) label.textContent = recognitionListening ? "إيقاف" : "ريكورد";
+}
+function cleanSpeechText(text) {
+  return String(text || "")
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/www\.\S+/gi, " ")
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, " ")
+    .replace(/[*_`#>|~]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([،؛؟!.])/g, "$1")
+    .trim();
+}
+function speechTextFromHtml(html) {
+  var text = "";
+  if (typeof document !== "undefined" && document.createElement) {
+    var box = document.createElement("div");
+    box.innerHTML = String(html || "");
+    var remove = box.querySelectorAll(".msg-name, details.msg-source, button, script, style");
+    for (var i = 0; i < remove.length; i++) {
+      if (remove[i].parentNode) remove[i].parentNode.removeChild(remove[i]);
+    }
+    var links = box.querySelectorAll("a");
+    for (var j = 0; j < links.length; j++) {
+      if (/^(https?:\/\/|www\.)/i.test((links[j].textContent || "").trim())) links[j].textContent = "";
+    }
+    text = box.textContent || "";
+  } else {
+    text = String(html || "").replace(/<details[\s\S]*?<\/details>/gi, " ")
+      .replace(/<button[\s\S]*?<\/button>/gi, " ")
+      .replace(/<[^>]+>/g, " ");
+  }
+  return cleanSpeechText(text);
+}
+function splitSpeechText(text) {
+  var clean = cleanSpeechText(text), parts = [];
+  while (clean.length > 190) {
+    var cut = Math.max(clean.lastIndexOf(". ", 190), clean.lastIndexOf("؟ ", 190),
+      clean.lastIndexOf("! ", 190), clean.lastIndexOf("؛ ", 190), clean.lastIndexOf("، ", 190));
+    if (cut < 70) cut = clean.lastIndexOf(" ", 190);
+    if (cut < 70) cut = 190;
+    parts.push(clean.slice(0, cut + 1).trim());
+    clean = clean.slice(cut + 1).trim();
+  }
+  if (clean) parts.push(clean);
+  return parts;
+}
+function pickArabicVoice() {
+  if (!speechOutputSupported() || !window.speechSynthesis.getVoices) return null;
+  var voices = window.speechSynthesis.getVoices() || [];
+  return voices.filter(function (v) { return /^ar[-_]EG/i.test(v.lang || ""); })[0] ||
+    voices.filter(function (v) { return /^ar([_-]|$)/i.test(v.lang || ""); })[0] ||
+    voices.filter(function (v) { return /arabic|العربية/i.test(v.name || ""); })[0] || null;
+}
+function setSpeechButtonState(button, speaking) {
+  if (!button) return;
+  button.classList.toggle("speaking", !!speaking);
+  button.setAttribute("aria-pressed", speaking ? "true" : "false");
+  button.setAttribute("aria-label", speaking ? "إيقاف صوت الرد" : "اسمع الرد بالصوت");
+  var label = button.querySelector("span");
+  if (label) label.textContent = speaking ? "إيقاف الصوت" : "اسمع الرد";
+}
+function stopSpeaking() {
+  currentSpeechToken++;
+  if (currentVoiceClip) {
+    try { currentVoiceClip.pause(); currentVoiceClip.currentTime = 0; } catch (e) {}
+    currentVoiceClip = null;
+  }
+  if (currentSpeechButton) setSpeechButtonState(currentSpeechButton, false);
+  currentSpeechButton = null;
+  if (speechOutputSupported()) {
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+  }
+}
+function speakText(text, button) {
+  var clean = cleanSpeechText(text);
+  if (!clean) return false;
+  if (!speechOutputSupported()) {
+    toast("الرد بالصوت مش متاح على الجهاز ده، لكن الرد مكتوب قدامك.");
+    return false;
+  }
+  if (button && currentSpeechButton === button) { stopSpeaking(); return false; }
+  stopSpeaking();
+  var token = ++currentSpeechToken;
+  var parts = splitSpeechText(clean);
+  currentSpeechButton = button || null;
+  setSpeechButtonState(currentSpeechButton, true);
+  parts.forEach(function (part, index) {
+    var utterance = new window.SpeechSynthesisUtterance(part);
+    utterance.lang = "ar-EG";
+    utterance.rate = 0.96;
+    utterance.pitch = 1;
+    var voice = pickArabicVoice();
+    if (voice) utterance.voice = voice;
+    utterance.onend = function () {
+      if (token !== currentSpeechToken || index !== parts.length - 1) return;
+      setSpeechButtonState(currentSpeechButton, false);
+      currentSpeechButton = null;
+    };
+    utterance.onerror = function () {
+      if (token !== currentSpeechToken) return;
+      setSpeechButtonState(currentSpeechButton, false);
+      currentSpeechButton = null;
+    };
+    window.speechSynthesis.speak(utterance);
+  });
+  return true;
+}
+function playVoiceClip(src, button) {
+  if (typeof Audio === "undefined") return false;
+  if (button && currentSpeechButton === button && currentVoiceClip) { stopSpeaking(); return false; }
+  stopSpeaking();
+  var token = ++currentSpeechToken;
+  var audio;
+  try { audio = new Audio(src); } catch (e) { return false; }
+  currentVoiceClip = audio;
+  currentSpeechButton = button || null;
+  setSpeechButtonState(currentSpeechButton, true);
+  function done() {
+    if (token !== currentSpeechToken) return;
+    setSpeechButtonState(currentSpeechButton, false);
+    currentSpeechButton = null;
+    if (currentVoiceClip === audio) currentVoiceClip = null;
+  }
+  audio.addEventListener("ended", done);
+  audio.addEventListener("error", done);
+  var played = audio.play();
+  if (played && played.catch) played.catch(done);
+  return true;
+}
+function decorateBotMessage(div, html, autoSpeak, voiceClip) {
+  div.innerHTML = '<div class="msg-name">★ نجم</div>' + html;
+  var spokenText = speechTextFromHtml(html);
+  if (voiceClip || (speechOutputSupported() && spokenText)) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "speak-btn";
+    button.setAttribute("aria-label", "اسمع الرد بالصوت");
+    button.setAttribute("aria-pressed", "false");
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4Zm13.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15Zm-2-7.6v2.1a6 6 0 0 1 0 11v2.1a8 8 0 0 0 0-15.2Z"/></svg><span>اسمع الرد</span>';
+    button.addEventListener("click", function () { if (voiceClip) playVoiceClip(voiceClip, button); else speakText(spokenText, button); });
+    div.appendChild(button);
+    if (autoSpeak) speakText(spokenText, button);
+  }
+  return div;
+}
+function recognitionErrorMessage(error) {
+  if (error === "not-allowed" || error === "service-not-allowed")
+    return "إذن المايك مش متاح. اسمح بالمايك من إعدادات المتصفح، أو اكتب سؤالك ونجم هيرد.";
+  if (error === "audio-capture")
+    return "مش قادر أوصل للمايك. اتأكد إنه شغال، أو اكتب سؤالك ونجم هيرد.";
+  if (error === "network")
+    return "التعرف على الصوت محتاج نت. جرّب تاني أو اكتب سؤالك.";
+  if (error === "no-speech")
+    return "ما سمعتش سؤال واضح. دوس ريكورد واتكلم تاني، أو اكتب سؤالك.";
+  return "حصلت مشكلة في الريكورد. جرّب تاني أو اكتب سؤالك ونجم هيرد.";
+}
+function stopVoiceInput(sendTranscript) {
+  if (!speechRecognition || !recognitionListening) return;
+  recognitionShouldSend = !!sendTranscript;
+  try { speechRecognition.stop(); } catch (e) {}
+}
+var recognitionShouldSend = true;
+function toggleVoiceInput() {
+  if (recognitionListening) { stopVoiceInput(true); return; }
+  if (!voiceInputSupported()) {
+    var message = "السؤال بالريكورد مش متاح هنا. افتح نسخة الويب في كروم على الموبايل، أو اكتب سؤالك ونجم هيرد.";
+    setVoiceStatus(message, false);
+    toast(message);
+    updateMicButton();
+    return;
+  }
+  stopSpeaking();
+  var Ctor = recognitionConstructor();
+  speechRecognition = new Ctor();
+  speechRecognition.lang = "ar-EG";
+  speechRecognition.continuous = false;
+  speechRecognition.interimResults = true;
+  speechRecognition.maxAlternatives = 1;
+  recognitionFinalText = "";
+  recognitionInterimText = "";
+  recognitionHadError = false;
+  recognitionShouldSend = true;
+  var input = $("chat-input");
+  if (input) input.value = "";
+  speechRecognition.onstart = function () {
+    recognitionListening = true;
+    updateMicButton();
+    setVoiceStatus("بسمعك… اتكلم بالعامية، ودوس «إيقاف» لما تخلص.", true);
+  };
+  speechRecognition.onresult = function (event) {
+    var interim = "";
+    for (var i = event.resultIndex; i < event.results.length; i++) {
+      var transcript = event.results[i][0] && event.results[i][0].transcript || "";
+      if (event.results[i].isFinal) recognitionFinalText += transcript;
+      else interim += transcript;
+    }
+    recognitionInterimText = interim;
+    var shown = (recognitionFinalText + interim).trim();
+    if (input && shown) input.value = shown;
+    if (shown) setVoiceStatus("سمعتك: «" + shown + "»", true);
+  };
+  speechRecognition.onerror = function (event) {
+    recognitionHadError = true;
+    recognitionListening = false;
+    updateMicButton();
+    var message = recognitionErrorMessage(event && event.error);
+    setVoiceStatus(message, false);
+    toast(message);
+  };
+  speechRecognition.onend = function () {
+    var wasListening = recognitionListening;
+    recognitionListening = false;
+    updateMicButton();
+    if (recognitionHadError) return;
+    var transcript = (recognitionFinalText || recognitionInterimText || (input && input.value) || "").trim();
+    if (transcript && recognitionShouldSend) {
+      if (input) input.value = "";
+      setVoiceStatus("وصل سؤالك، نجم بيرد عليك.", false);
+      askNigm(transcript, { fromVoice: true });
+    } else if (wasListening || transcript) {
+      setVoiceStatus("ما سمعتش سؤال واضح. دوس ريكورد واتكلم تاني، أو اكتب سؤالك.", false);
+    }
+  };
+  try {
+    speechRecognition.start();
+  } catch (e) {
+    recognitionListening = false;
+    updateMicButton();
+    var failMessage = recognitionErrorMessage("");
+    setVoiceStatus(failMessage, false);
+    toast(failMessage);
+  }
+}
+function setupVoiceInput() {
+  var mic = $("chat-mic");
+  if (!mic) return;
+  updateMicButton();
+  mic.addEventListener("click", toggleVoiceInput);
+  if (speechOutputSupported() && window.speechSynthesis.addEventListener) {
+    window.speechSynthesis.addEventListener("voiceschanged", pickArabicVoice);
+  }
+}
+
 /* ================= محادثة نجم ================= */
 var chatStarted = false;
-function addMsg(html, who) {
+function addMsg(html, who, opts) {
   var box = $("chat-messages");
   var div = document.createElement("div");
   div.className = "msg " + who;
-  div.innerHTML = (who === "bot" ? '<div class="msg-name">★ نجم</div>' : "") + html;
+  if (who === "bot" && !(opts && opts.typing)) decorateBotMessage(div, html, !!(opts && opts.autoSpeak), opts && opts.voiceClip);
+  else div.innerHTML = (who === "bot" ? '<div class="msg-name">★ نجم</div>' : "") + html;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
   return div;
 }
-function askNigm(q) {
+function askNigm(q, opts) {
   q = String(q || "").trim();
   if (!q) return;
-  addMsg("<p>" + esc(q) + "</p>", "user");
-  var typing = addMsg('<p class="typing" aria-label="نجم بيكتب"><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>', "bot");
+  stopSpeaking();
+  addMsg((opts && opts.fromVoice ? '<div class="voice-question-label">سؤال صوتي</div>' : "") +
+    "<p>" + esc(q) + "</p>", "user");
+  var typing = addMsg('<p class="typing" aria-label="نجم بيكتب"><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>', "bot", { typing: true });
   setTimeout(function () {
     var reply;
     try { reply = nigmReply(q); }
     catch (e) { reply = { kind: "error", html: "<p>" + esc(UI.failureNotice) + "</p>" }; }
     var box = $("chat-messages");
     function show(r) {
-      typing.innerHTML = '<div class="msg-name">★ نجم</div>' + r.html;
+      if (opts && opts.fromVoice) stopSpeaking(); /* اقطع عبارة الانتظار */
+      decorateBotMessage(typing, r.html, !!(opts && opts.fromVoice));
       box.scrollTop = box.scrollHeight;
     }
     if (reply.kind !== "unknown-health") { show(reply); return; }
+    /* سؤال صوتي هياخد وقت في المزامنة/الذكاء: عبارة انتظار بصوت محمود،
+       وبتتقطع أول ما الرد يجهز ويتقال بصوت الجهاز */ 
+    if (opts && opts.fromVoice) playVoiceClip(NIGM_VOICE.waiting, null);
     /* سؤال صحي مجهول محليًا (واتسجل خلاص للمراجعة): سيب مؤشر الكتابة،
        جرّب مزامنة فورية الأول (يمكن إجابته وصلت أونلاين)، ولو لسه
        مجهول اسأل وسيط الذكاء الاصطناعي بأقرب إجابات موثقة، ولو فشل
@@ -1672,13 +1968,15 @@ function openChat(prefillQuestion) {
   document.body.style.overflow = "hidden";
   if (!chatStarted) {
     chatStarted = true;
-    addMsg("<p>" + esc(UI.nigm.welcome) + "</p>", "bot");
+    addMsg("<p>" + esc(UI.nigm.welcome) + "</p>", "bot", { voiceClip: NIGM_VOICE.greeting });
   }
   syncOnline(); /* تحديث الإجابات وإرسال الطابور عند كل فتح للشات */
   if (prefillQuestion) askNigm(prefillQuestion);
   else setTimeout(function () { $("chat-input").focus(); }, 60);
 }
 function closeChat() {
+  stopSpeaking();
+  if (recognitionListening) stopVoiceInput(false);
   var chat = $("chat");
   function finish() {
     chat.hidden = true;
@@ -1821,11 +2119,13 @@ function init() {
     el.appendChild(rip);
     setTimeout(function () { if (rip.parentNode) rip.parentNode.removeChild(rip); }, 600);
   });
+  setupVoiceInput();
   $("nigm-fab").addEventListener("click", function () { openChat(); });
   $("chat-back").addEventListener("click", closeChat);
   $("chat-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var input = $("chat-input"), q = input.value;
+    if (recognitionListening) stopVoiceInput(false);
     input.value = "";
     askNigm(q);
     input.focus();
@@ -1858,6 +2158,9 @@ if (typeof module !== "undefined" && module.exports) {
     mergeAnswers: mergeAnswers, saveUnknownQuestion: saveUnknownQuestion, NIGM_SYNC: NIGM_SYNC,
     aiAsk: aiAsk, nearestApprovedAnswers: nearestApprovedAnswers, NIGM_AI: NIGM_AI,
     campaignMessages: CAMP_MESSAGES, articles: ARTICLES, newsLinks: NEWS_LINKS, isEgyptNews: isEgyptNews,
-    renderNews: renderNews, renderHome: renderHome, state: state };
+    renderNews: renderNews, renderHome: renderHome, state: state,
+    cleanSpeechText: cleanSpeechText, speechTextFromHtml: speechTextFromHtml,
+    splitSpeechText: splitSpeechText, voiceInputSupported: voiceInputSupported,
+    speechOutputSupported: speechOutputSupported, NIGM_VOICE: NIGM_VOICE, playVoiceClip: playVoiceClip };
 }
 })();

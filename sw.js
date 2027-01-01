@@ -1,5 +1,5 @@
 /* نجم الصحة — Service Worker: تشغيل أوفلاين بعد أول فتح */
-const CACHE = "nigm-health-v14";
+const CACHE = "nigm-health-v16";
 const ASSETS = [
   ".",
   "index.html",
@@ -13,7 +13,9 @@ const ASSETS = [
   "assets/icon-192.png",
   "assets/icon-512.png",
   "assets/icon-maskable-512.png",
-  "assets/apple-touch-icon.png"
+  "assets/apple-touch-icon.png",
+  "assets/voice/greeting.mp3",
+  "assets/voice/waiting.mp3"
 ];
 
 self.addEventListener("install", (e) => {
