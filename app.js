@@ -642,12 +642,13 @@ function chipsHtml(titles) {
 function topicReplyHtml(t) {
   var signsLabel = "العلامات والأعراض";
   if (t.cat === "مبادرات رئاسية وحملات توعوية") signsLabel = "مين يستفيد";
+  if (t.cat === "إزاي تعمل ندوة؟") signsLabel = "نقاط أساسية";
   if (/تطعيمات الأطفال|البطاقة الصحية/.test(t.sub + " " + t.title)) signsLabel = "الجدول من الولادة";
   return "<p><b>" + esc(t.title) + "</b></p><p>(" + esc(MAIN_SHORT[t.cat] || t.cat) + " ← " + esc(t.sub) + ")</p>" +
     "<p>" + esc(t.what) + "</p>" +
     (t.signs ? "<p><b>" + signsLabel + ":</b> " + esc(t.signs) + "</p>" : "") +
-    (t.prevent ? "<p><b>" + (t.cat === "مبادرات رئاسية وحملات توعوية" ? "ازاي تستفيد؟" : "الوقاية والعادات الصحية") + ":</b> " + esc(t.prevent) + "</p>" : "") +
-    (t.care ? "<p><b>راجع طبيب أو وحدة صحية لو:</b> " + esc(t.care) + "</p>" : "") +
+    (t.prevent ? "<p><b>" + (t.cat === "مبادرات رئاسية وحملات توعوية" ? "ازاي تستفيد؟" : t.cat === "إزاي تعمل ندوة؟" ? "اعمل إيه عمليًا؟" : "الوقاية والعادات الصحية") + ":</b> " + esc(t.prevent) + "</p>" : "") +
+    (t.care ? "<p><b>" + (t.cat === "إزاي تعمل ندوة؟" ? "خلي بالك:" : "راجع طبيب أو وحدة صحية لو:") + "</b> " + esc(t.care) + "</p>" : "") +
     sourceDetails(t.sourceName, t.sourceUrl);
 }
 function rumorReplyHtml(r) {
@@ -1173,10 +1174,13 @@ function renderTopics() {
   if (st.level === "card" && st.card) {
     var t = st.card;
     var d = tp.topicDetail;
-    var signsLabel = t.cat === "مبادرات رئاسية وحملات توعوية" ? d.signsLabelInitiatives
+    var signsLabel = t.cat === "إزاي تعمل ندوة؟" ? (d.signsLabelSeminar || "نقاط أساسية")
+      : t.cat === "مبادرات رئاسية وحملات توعوية" ? d.signsLabelInitiatives
       : (/تطعيمات الأطفال|البطاقة الصحية/.test(t.sub + " " + t.title) ? d.signsLabelChildVaccines : d.signsLabelDefault);
-    var preventLabel = t.cat === "مبادرات رئاسية وحملات توعوية" ? d.preventLabelInitiatives : d.preventLabelDefault;
-    var careLabel = t.cat === "مبادرات رئاسية وحملات توعوية" ? d.careLabelInitiatives : d.careLabelDefault;
+    var preventLabel = t.cat === "إزاي تعمل ندوة؟" ? (d.preventLabelSeminar || "اعمل إيه عمليًا؟")
+      : t.cat === "مبادرات رئاسية وحملات توعوية" ? d.preventLabelInitiatives : d.preventLabelDefault;
+    var careLabel = t.cat === "إزاي تعمل ندوة؟" ? (d.careLabelSeminar || "خلي بالك")
+      : t.cat === "مبادرات رئاسية وحملات توعوية" ? d.careLabelInitiatives : d.careLabelDefault;
     html += '<br><button type="button" class="back-level" data-topics-back>→ رجوع</button>' +
       '<article class="card"><span class="badge">' + esc(MAIN_SHORT[t.cat] || t.cat) + " ← " + esc(t.sub) + "</span>" +
       '<h2 class="page-title">' + esc(t.title) + '</h2><p class="muted">' + esc(t.short) + "</p>" +
@@ -1763,13 +1767,13 @@ function init() {
     }
     if (el.hasAttribute("data-copy-topic")) {
       var t = D.topics[+el.getAttribute("data-copy-topic")], d = UI.topicsPanel.topicDetail;
-      var signsLabel = t.cat === "مبادرات رئاسية وحملات توعوية" ? d.signsLabelInitiatives : d.signsLabelDefault;
+      var signsLabel = t.cat === "إزاي تعمل ندوة؟" ? (d.signsLabelSeminar || "نقاط أساسية") : t.cat === "مبادرات رئاسية وحملات توعوية" ? d.signsLabelInitiatives : d.signsLabelDefault;
       var text = d.copyTemplate
         .replace("{title}", t.title).replace("{cat}", MAIN_SHORT[t.cat] || t.cat).replace("{sub}", t.sub)
         .replace("{what}", t.what).replace("{signsLabel}", signsLabel).replace("{signs}", t.signs || "")
-        .replace("{preventLabel}", t.cat === "مبادرات رئاسية وحملات توعوية" ? d.preventLabelInitiatives : d.preventLabelDefault)
+        .replace("{preventLabel}", t.cat === "إزاي تعمل ندوة؟" ? (d.preventLabelSeminar || "اعمل إيه عمليًا؟") : t.cat === "مبادرات رئاسية وحملات توعوية" ? d.preventLabelInitiatives : d.preventLabelDefault)
         .replace("{prevent}", t.prevent || "")
-        .replace("{careLabel}", t.cat === "مبادرات رئاسية وحملات توعوية" ? d.careLabelInitiatives : d.careLabelDefault)
+        .replace("{careLabel}", t.cat === "إزاي تعمل ندوة؟" ? (d.careLabelSeminar || "خلي بالك") : t.cat === "مبادرات رئاسية وحملات توعوية" ? d.careLabelInitiatives : d.careLabelDefault)
         .replace("{care}", t.care || "").replace("{sourceName}", t.sourceName || "")
         .replace("{sourceUrl}", t.sourceUrl || "");
       copyText(text, el, d.copyDoneButton); return;
