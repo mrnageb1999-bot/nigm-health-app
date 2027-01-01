@@ -829,6 +829,68 @@ function unknownDiseaseName(q) {
   }
   return false;
 }
+/* تطعيمات الأطفال حسب العمر: سؤال فيه تطعيم + عمر/معاد يروح لمعاد
+   التطعيم المناسب لعمر الطفل، مش لإجابة أعراض ما بعد التطعيم.
+   الأعراض تطلع بس لو السؤال عن حرارة/وجع/احمرار بعد التطعيم. */
+var VAX_MILESTONES = [
+  { months: 0,  q: "تطعيمات المولود عند الولادة ايه" },
+  { months: 2,  q: "ابني عنده شهرين يطعم ايه" },
+  { months: 4,  q: "تطعيم 4 شهور ايه" },
+  { months: 6,  q: "تطعيم 6 شهور ايه" },
+  { months: 9,  q: "تطعيم 9 شهور ايه" },
+  { months: 12, q: "تطعيم 12 شهر سنة ايه" },
+  { months: 18, q: "تطعيم 18 شهر سنة ونص ايه" }
+];
+function vaxAgeMonths(q) {
+  var s = String(q || "").replace(/[٠-٩]/g, function (c) { return "٠١٢٣٤٥٦٧٨٩".indexOf(c); });
+  var nq = normalize(s);
+  if (/(سنه ونص|سنة ونص|عام ونص)/.test(s) || /سنه ونص/.test(nq)) return 18;
+  if (/(سنتين|عامين)/.test(nq)) return 24;
+  var m = nq.match(/(\d+)\s*(شهر|شهور|اشهر)/);
+  if (m) return parseInt(m[1], 10);
+  var words = { "شهرين": 2, "تلات شهور": 3, "ثلاث شهور": 3, "اربع شهور": 4, "اربعه شهور": 4,
+    "خمس شهور": 5, "خمسه شهور": 5, "ست شهور": 6, "سته شهور": 6, "سبع شهور": 7, "سبعه شهور": 7,
+    "تمن شهور": 8, "تمانيه شهور": 8, "تسع شهور": 9, "تسعه شهور": 9, "عشر شهور": 10, "عشره شهور": 10,
+    "حداشر شهر": 11, "اتناشر شهر": 12 };
+  for (var w in words) if (nq.indexOf(w) !== -1) return words[w];
+  if (/(^|\s)(سنه|عام)(\s|$)/.test(nq) && /(عنده|عمره|عمرها|تم|كمل|بقي|بقى)/.test(nq)) return 12;
+  if (/(مولود|حديث الولاده|لسه مولود|عمره يوم|عنده يوم|ايام)/.test(nq)) return 0;
+  return null;
+}
+function vaccineAgeReply(q) {
+  var nq = normalize(q);
+  if (!/(تطعيم|يطعم|لقاح|جرعه)/.test(nq)) return null;
+  /* أعراض بعد التطعيم: دي إجابتها المعتمدة، ما نخطفهاش */
+  if (/بعد.*(تطعيم|لقاح|جرعه)/.test(nq) ||
+      /(سخن|سخونيه|حراره|وجع|احمرار|ورم|تورم|عياط).*(تطعيم|لقاح)/.test(nq)) return null;
+  /* تطعيمات مش بتاعة جدول الأطفال */
+  if (/(انفلونزا|سعار|كلب|قطه|حامل|تيتانوس الحامل|كورونا|مسافر|سفر)/.test(nq)) return null;
+  var age = vaxAgeMonths(q);
+  var scheduleIntent = /(جدول|مواعيد|معاد|الجاي|امتي|فات|فاته|اتاخر|تاخير)/.test(nq);
+  if (age === null && !scheduleIntent) return null;
+  if (age === null) return null; /* جدول عام: إجابته المعتمدة موجودة */
+  var target = null;
+  for (var i = 0; i < VAX_MILESTONES.length; i++)
+    if (age <= VAX_MILESTONES[i].months) { target = VAX_MILESTONES[i]; break; }
+  if (!target) {
+    /* أكبر من سنة ونص: الجدول الإجباري خلص، ولو فاتت جرعة يتعوض */
+    var done = null;
+    D.approvedAnswers.forEach(function (a) {
+      if (a.question === "جدول التطعيمات الاجبارية للاطفال ومواعيدها") done = a;
+    });
+    if (!done) return null;
+    return { kind: "approved", html:
+      "<p>جدول التطعيمات الإجبارية بيخلص عند 18 شهر (سنة ونص) بالجرعات المنشطة، فمفيش معاد إجباري جديد بعد كده في الجدول. لو فاتته أي جرعة وهو صغير، روح مكتب الصحة أو الوحدة الصحية بالبطاقة الصحية وهيحددوا التعويض المستحق.</p>" +
+      sourceDetails(done.sourceName, done.sourceUrl) };
+  }
+  var ans = null;
+  D.approvedAnswers.forEach(function (a) { if (a.question === target.q) ans = a; });
+  if (!ans) return null;
+  var intro = age < target.months
+    ? "<p>المعاد الجاي لابنك هو تطعيم " + (target.months === 0 ? "الولادة" : target.months + " شهور") + ":</p>"
+    : "";
+  return { kind: "approved", html: intro + approvedReplyHtml(ans) };
+}
 function nigmReply(q) {
   var nq = normalize(q), ct = contentTokens(q);
   /* 1) طوارئ */
@@ -850,6 +912,8 @@ function nigmReply(q) {
     return { kind: "unknown-health", html: TPL.unknownHealthHtml.replace("{suggestionsHtml}", "") +
       '<p class="recorded-note">' + note0 + "</p>" };
   }
+  var vax = vaccineAgeReply(q);
+  if (vax) return vax;
   var approved = approvedMatch(q);
   /* 3) يوم عالمي بعلامة صريحة */
   var worldExplicit = /(يوم عالمي|اليوم العالمي|اسبوع عالمي|الاسبوع العالمي|يوم دولي|اليوم الدولي|شهر التوعيه|امتي اليوم|امتي الاسبوع|تاريخ اليوم|معاد اليوم|يوم ايه|اسبوع ايه)/.test(nq);
