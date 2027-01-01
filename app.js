@@ -1668,15 +1668,57 @@ function updateMicButton() {
   var label = mic.querySelector("span");
   if (label) label.textContent = recognitionListening ? "إيقاف" : "ريكورد";
 }
-function cleanSpeechText(text) {
-  return String(text || "")
+var SPEECH_HOTLINES = ["105", "106", "122", "123", "137", "15115", "15300", "15335",
+  "16000", "16023", "16328", "16474", "16602"];
+var SPEECH_DIGITS = ["صفر", "واحد", "اتنين", "تلاتة", "أربعة", "خمسة", "ستة", "سبعة", "تمانية", "تسعة"];
+function cleanSpeechText(text, keepPauses) {
+  var pause = keepPauses ? "\n" : " ";
+  var out = String(text || "")
     .replace(/https?:\/\/\S+/gi, " ")
     .replace(/www\.\S+/gi, " ")
+    .replace(/\S+@\S+\.\S+/g, " ")
+    /* أرقام عربية مشرقية لأرقام عادية عشان محرك النطق يفهمها */
+    .replace(/[٠-٩]/g, function (d) { return String("٠١٢٣٤٥٦٧٨٩".indexOf(d)); })
+    .replace(/[۰-۹]/g, function (d) { return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)); })
+    /* الخطوط الساخنة تتقري رقم رقم بدل رقم طويل ملخبط */
+    .replace(/\b\d{3,5}\b/g, function (n) {
+      if (SPEECH_HOTLINES.indexOf(n) < 0) return n;
+      return n.split("").map(function (d) { return SPEECH_DIGITS[+d]; }).join(" ");
+    })
+    /* كسور ومدى ونسب ووحدات شائعة بصياغة تتسمع */
+    .replace(/(\d+)[.,](\d+)/g, "$1 فاصلة $2")
+    .replace(/(\d+)\s*[-–—]\s*(\d+)/g, "$1 إلى $2")
+    .replace(/(\d+)\s*%/g, "$1 في المية")
+    .replace(/%/g, " في المية ")
+    .replace(/°\s*C/gi, " درجة ")
+    .replace(/°/g, " درجة ")
+    .replace(/\bmg\b/gi, " ملليجرام ")
+    .replace(/\bmcg\b/gi, " ميكروجرام ")
+    .replace(/\bkg\b/gi, " كيلو ")
+    .replace(/\bcm\b/gi, " سنتيمتر ")
+    .replace(/\bmm\b/gi, " مللي ")
+    .replace(/\bml\b/gi, " مللي ")
+    .replace(/\bPCR\b/gi, " بي سي آر ")
+    .replace(/\bMMR\b/gi, " إم إم آر ")
+    .replace(/\bWHO\b/gi, " منظمة الصحة العالمية ")
+    .replace(/\bHIV\b/gi, " فيروس نقص المناعة ")
+    /* ترقيم القوائم في أول السطر أو بعد وقفة مش بيتقري */
+    .replace(/(^|\n)\s*(?:\d{1,2}|[أ-ي])\s*[.)\-–—:]\s+/g, "$1")
+    /* علامات الترقيم تبقى وقفات بس، من غير ما تتقري بأسمائها */
+    .replace(/[.!؟?…]+/g, pause)
+    .replace(/[،؛:؛,;]+/g, pause)
+    /* رموز وأقواس وعلامات تنصيص وأسهم ونجوم وشرطات: الكلام بس */
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, " ")
-    .replace(/[*_`#>|~]/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/\s+([،؛؟!.])/g, "$1")
+    .replace(/[←→↑↓↔↕⇐⇒•·●○■□★☆✓✔✗✘⚠]/g, " ")
+    .replace(/[()\[\]{}<>«»"“”‘’'`*_#>|~^=+\\/@$&]/g, " ")
+    .replace(/[-–—−]/g, " ")
+    .replace(/ـ+/g, "")
+    .replace(/[ً-ٰٟ]/g, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{2,}/g, "\n")
     .trim();
+  return out;
 }
 function speechTextFromHtml(html) {
   var text = "";
@@ -1691,33 +1733,62 @@ function speechTextFromHtml(html) {
     for (var j = 0; j < links.length; j++) {
       if (/^(https?:\/\/|www\.)/i.test((links[j].textContent || "").trim())) links[j].textContent = "";
     }
+    /* حدود الفقرات وعناصر القوائم تبقى وقفات طبيعية */
+    var blocks = box.querySelectorAll("p, li, h1, h2, h3, h4, br, div");
+    for (var k = 0; k < blocks.length; k++) {
+      blocks[k].appendChild(document.createTextNode("\n"));
+    }
     text = box.textContent || "";
   } else {
     text = String(html || "").replace(/<details[\s\S]*?<\/details>/gi, " ")
       .replace(/<button[\s\S]*?<\/button>/gi, " ")
+      .replace(/<\/(p|li|h1|h2|h3|h4|div)>/gi, "\n")
+      .replace(/<br\s*\/?>/gi, "\n")
       .replace(/<[^>]+>/g, " ");
   }
-  return cleanSpeechText(text);
+  return cleanSpeechText(text, true);
 }
 function splitSpeechText(text) {
-  var clean = cleanSpeechText(text), parts = [];
-  while (clean.length > 190) {
-    var cut = Math.max(clean.lastIndexOf(". ", 190), clean.lastIndexOf("؟ ", 190),
-      clean.lastIndexOf("! ", 190), clean.lastIndexOf("؛ ", 190), clean.lastIndexOf("، ", 190));
-    if (cut < 70) cut = clean.lastIndexOf(" ", 190);
-    if (cut < 70) cut = 190;
-    parts.push(clean.slice(0, cut + 1).trim());
-    clean = clean.slice(cut + 1).trim();
-  }
-  if (clean) parts.push(clean);
+  var clauses = cleanSpeechText(text, true).split("\n")
+    .map(function (c) { return c.trim(); })
+    .filter(function (c) { return !!c; });
+  var parts = [];
+  clauses.forEach(function (clause) {
+    var rest = clause;
+    while (rest.length > 190) {
+      var cut = rest.lastIndexOf(" ", 190);
+      if (cut < 70) cut = 190;
+      parts.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) parts.push(rest);
+  });
   return parts;
+}
+var MALE_VOICE_NAMES = /shakir|hamed|hamdan|majed|moaz|fahed|rami|taim|laith|bassel|omar|jamal|ismael|hedi|saleh|abdullah|khalid|tariq|yusuf|ahmed|amr|hassan|karim|male|man\b|رجل|ذكر/i;
+var FEMALE_VOICE_NAMES = /salma|hoda|amina|amany|layla|laila|maryam|fatima|zariyah|amal|noura|sana|rana|iman|mouna|reem|aysha|lulwa|female|woman|امرأة|أنثى/i;
+function arabicVoiceScore(voice) {
+  var lang = String(voice.lang || ""), name = String(voice.name || "");
+  var score = 0;
+  if (/^ar[-_]EG/i.test(lang)) score += 100;
+  else if (/^ar([_-]|$)/i.test(lang)) score += 60;
+  else if (/arabic|العربية|مصري/i.test(name)) score += 40;
+  else return -1;
+  if (MALE_VOICE_NAMES.test(name)) score += 50;
+  if (FEMALE_VOICE_NAMES.test(name)) score -= 20;
+  if (/natural|neural|online/i.test(name)) score += 5;
+  if (voice.default) score += 2;
+  return score;
 }
 function pickArabicVoice() {
   if (!speechOutputSupported() || !window.speechSynthesis.getVoices) return null;
   var voices = window.speechSynthesis.getVoices() || [];
-  return voices.filter(function (v) { return /^ar[-_]EG/i.test(v.lang || ""); })[0] ||
-    voices.filter(function (v) { return /^ar([_-]|$)/i.test(v.lang || ""); })[0] ||
-    voices.filter(function (v) { return /arabic|العربية/i.test(v.name || ""); })[0] || null;
+  var best = null, bestScore = -1;
+  voices.forEach(function (voice) {
+    var score = arabicVoiceScore(voice);
+    if (score > bestScore) { bestScore = score; best = voice; }
+  });
+  return best;
 }
 function setSpeechButtonState(button, speaking) {
   if (!button) return;
@@ -1740,8 +1811,8 @@ function stopSpeaking() {
   }
 }
 function speakText(text, button) {
-  var clean = cleanSpeechText(text);
-  if (!clean) return false;
+  var parts = splitSpeechText(text);
+  if (!parts.length) return false;
   if (!speechOutputSupported()) {
     toast("الرد بالصوت مش متاح على الجهاز ده، لكن الرد مكتوب قدامك.");
     return false;
@@ -1749,15 +1820,14 @@ function speakText(text, button) {
   if (button && currentSpeechButton === button) { stopSpeaking(); return false; }
   stopSpeaking();
   var token = ++currentSpeechToken;
-  var parts = splitSpeechText(clean);
   currentSpeechButton = button || null;
   setSpeechButtonState(currentSpeechButton, true);
   parts.forEach(function (part, index) {
     var utterance = new window.SpeechSynthesisUtterance(part);
-    utterance.lang = "ar-EG";
-    utterance.rate = 0.96;
-    utterance.pitch = 1;
     var voice = pickArabicVoice();
+    utterance.lang = voice && voice.lang ? voice.lang : "ar-EG";
+    utterance.rate = 0.92;
+    utterance.pitch = 0.95;
     if (voice) utterance.voice = voice;
     utterance.onend = function () {
       if (token !== currentSpeechToken || index !== parts.length - 1) return;
@@ -1795,20 +1865,82 @@ function playVoiceClip(src, button) {
   if (played && played.catch) played.catch(done);
   return true;
 }
+var ACTION_ICONS = {
+  speak: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4Zm13.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15Zm-2-7.6v2.1a6 6 0 0 1 0 11v2.1a8 8 0 0 0 0-15.2Z"/></svg>',
+  source: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h11l5 5v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm10 1.5V9h4.5L15 4.5ZM8 13h8v2H8v-2Zm0 4h5v2H8v-2Z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 8h12v13H8zM4 4h12v2H6v11H4z"/></svg>'
+};
+function actionButton(icon, label, ariaLabel) {
+  var button = document.createElement("button");
+  button.type = "button";
+  button.className = "action-btn";
+  button.setAttribute("aria-label", ariaLabel || label);
+  button.innerHTML = ACTION_ICONS[icon] + "<span>" + label + "</span>";
+  return button;
+}
+function copyReplyText(text, button) {
+  var label = button.querySelector("span");
+  function done(ok) {
+    if (label) label.textContent = ok ? "اتنسخ" : "انسخ";
+    if (ok) setTimeout(function () { if (label) label.textContent = "انسخ"; }, 1600);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+    return;
+  }
+  try {
+    var area = document.createElement("textarea");
+    area.value = text; area.style.position = "fixed"; area.style.opacity = "0";
+    document.body.appendChild(area); area.select();
+    done(document.execCommand("copy"));
+    document.body.removeChild(area);
+  } catch (e) { done(false); }
+}
 function decorateBotMessage(div, html, autoSpeak, voiceClip) {
   div.innerHTML = '<div class="msg-name">★ نجم</div>' + html;
   var spokenText = speechTextFromHtml(html);
+  /* شريط أيقونات صغير في صف واحد تحت الرسالة زي واتساب وماسنجر */
+  var bar = document.createElement("div");
+  bar.className = "msg-actions";
+  var speakButton = null;
   if (voiceClip || (speechOutputSupported() && spokenText)) {
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "speak-btn";
-    button.setAttribute("aria-label", "اسمع الرد بالصوت");
-    button.setAttribute("aria-pressed", "false");
-    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4Zm13.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15Zm-2-7.6v2.1a6 6 0 0 1 0 11v2.1a8 8 0 0 0 0-15.2Z"/></svg><span>اسمع الرد</span>';
-    button.addEventListener("click", function () { if (voiceClip) playVoiceClip(voiceClip, button); else speakText(spokenText, button); });
-    div.appendChild(button);
-    if (autoSpeak) speakText(spokenText, button);
+    speakButton = actionButton("speak", "اسمع الرد", "اسمع الرد بالصوت");
+    speakButton.classList.add("speak-btn");
+    speakButton.setAttribute("aria-pressed", "false");
+    speakButton.addEventListener("click", function () {
+      if (voiceClip) playVoiceClip(voiceClip, speakButton);
+      else speakText(spokenText, speakButton);
+    });
+    bar.appendChild(speakButton);
   }
+  var sourceDetails = div.querySelector("details.msg-source");
+  var sourceBody = null;
+  if (sourceDetails) {
+    var bodyEl = sourceDetails.querySelector(".source-body");
+    sourceBody = document.createElement("div");
+    sourceBody.className = "msg-source-body";
+    sourceBody.hidden = true;
+    sourceBody.innerHTML = bodyEl ? bodyEl.innerHTML : "";
+    sourceDetails.parentNode.removeChild(sourceDetails);
+    var sourceButton = actionButton("source", "المصدر", "شوف مصدر الإجابة");
+    sourceButton.setAttribute("aria-expanded", "false");
+    sourceButton.addEventListener("click", function () {
+      sourceBody.hidden = !sourceBody.hidden;
+      sourceButton.classList.toggle("open", !sourceBody.hidden);
+      sourceButton.setAttribute("aria-expanded", sourceBody.hidden ? "false" : "true");
+    });
+    bar.appendChild(sourceButton);
+  }
+  if (spokenText) {
+    var copyButton = actionButton("copy", "انسخ", "انسخ نص الرد");
+    copyButton.addEventListener("click", function () {
+      copyReplyText(cleanSpeechText(spokenText), copyButton);
+    });
+    bar.appendChild(copyButton);
+  }
+  if (bar.children.length) div.appendChild(bar);
+  if (sourceBody) div.appendChild(sourceBody);
+  if (autoSpeak && speakButton) speakText(spokenText, speakButton);
   return div;
 }
 function recognitionErrorMessage(error) {
@@ -2161,6 +2293,6 @@ if (typeof module !== "undefined" && module.exports) {
     renderNews: renderNews, renderHome: renderHome, state: state,
     cleanSpeechText: cleanSpeechText, speechTextFromHtml: speechTextFromHtml,
     splitSpeechText: splitSpeechText, voiceInputSupported: voiceInputSupported,
-    speechOutputSupported: speechOutputSupported, NIGM_VOICE: NIGM_VOICE, playVoiceClip: playVoiceClip };
+    speechOutputSupported: speechOutputSupported, pickArabicVoice: pickArabicVoice, NIGM_VOICE: NIGM_VOICE, playVoiceClip: playVoiceClip };
 }
 })();
