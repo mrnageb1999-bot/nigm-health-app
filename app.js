@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "42.0";
+var APP_VERSION = "43.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -1562,6 +1562,97 @@ function vaccineAgeReply(q) {
   return { kind: "approved", html: intro + approvedReplyHtml(ans),
     voiceQuestion: intro ? null : ans.question };
 }
+/* ندوة عن موضوع صحي محدد: «عايز اعمل ندوه عن الدرن» قصدها مادة
+   الندوة عن الدرن نفسه، مش طريقة عمل الندوة. كلمة «ندوه» كانت بتسحب
+   المطابقة لكروت قسم «إزاي تعمل ندوة؟» وإجابات مهارات الندوة، فنجم
+   يرد بالمشورة الصحية وما يتكلمش عن الموضوع خالص. هنا بنستخرج
+   الموضوع اللي بعد «عن» ونطابقه لوحده مع الإجابات المعتمدة وكروت
+   الموضوعات (من غير كروت القسم صفر)، ونقدمه كمادة جاهزة للندوة.
+   سؤال الطريقة من غير موضوع محدد («ازاي اعمل ندوة»/«ندوة ناجحة»/
+   «ندوة للأمهات») بيرجع null ويكمل في المسار العادي لقسم صفر. */
+var SEMINAR_FILLER = {};
+["ساعدني", "ساعدوني", "لو", "سمحت", "ممكن", "عايز", "عاوز", "اعمل", "اعملها",
+ "احضر", "حضر", "جهز", "اكتب", "قولي", "قول", "اقول", "اتكلم", "اشرح", "ايه",
+ "ازاي", "معلومات", "كلام", "موضوع", "عنوان", "النهارده", "بكره", "امبارح",
+ "دلوقتي", "للأمهات", "للامهات", "للطلاب", "للطالبات", "للرجال", "للستات",
+ "للنساء", "للشباب", "للأطفال", "للاطفال", "لكبار", "للمسنين", "للعمال",
+ "للموظفين", "في", "من", "على", "عن", "حول", "بخصوص", "شوية", "شويه"
+].forEach(function (w) { SEMINAR_FILLER[normalize(w)] = 1; });
+var SEMINAR_METHOD_ONLY = {};
+["ناجحة", "ناجح", "تثقيفية", "صحية", "جديدة", "كبيرة", "صغيرة", "مهمة",
+ "عامة", "شاملة", "قصيرة", "طويلة", "مفيدة", "شيقة", "ممتعة", "أولى", "تانية"
+].forEach(function (w) { SEMINAR_METHOD_ONLY[normalize(w)] = 1; });
+var SEMINAR_AUDIENCE_ONLY = {};
+["أمهات", "امهات", "طلاب", "طالبات", "رجال", "ستات", "نساء", "شباب",
+ "أطفال", "اطفال", "مسنين", "عمال", "موظفين", "ناس", "جمهور"
+].forEach(function (w) { SEMINAR_AUDIENCE_ONLY[normalize(w)] = 1; });
+function seminarTopicPhrase(q) {
+  var nq = normalize(q);
+  if (!/(^|\s)(ندوه|محاضره)(\s|$)/.test(nq)) return null;
+  var rest = null, m;
+  m = nq.match(/(?:ندوه|محاضره)\s+(?:تثقيفيه\s+|صحيه\s+)?(?:عن|حول|بخصوص)\s+(.+)$/);
+  if (m) rest = m[1];
+  if (!rest) {
+    m = nq.match(/(?:عن|حول|بخصوص)\s+(.+?)\s+(?:في|خلال|اثناء)\s+(?:ندوه|محاضره)/);
+    if (m) rest = m[1];
+  }
+  if (!rest) {
+    var toks = nq.split(" "), idx = -1;
+    for (var i = 0; i < toks.length; i++)
+      if (toks[i] === "ندوه" || toks[i] === "محاضره") { idx = i; break; }
+    if (idx === -1 || idx === toks.length - 1) return null;
+    rest = toks.slice(idx + 1).join(" ");
+  }
+  var kept = rest.split(" ").filter(function (t) {
+    return t && !SEMINAR_FILLER[t] && !SEMINAR_METHOD_ONLY[t];
+  });
+  if (!kept.length) return null;
+  if (kept.every(function (t) { return SEMINAR_AUDIENCE_ONLY[t]; })) return null;
+  return kept.join(" ");
+}
+function seminarTopicReply(q) {
+  var phrase = seminarTopicPhrase(q);
+  if (!phrase) return null;
+  var ct = contentTokens(phrase);
+  if (!ct.distinctive.length) return null;
+  var cards = D.topics.filter(function (t) { return t.cat !== "إزاي تعمل ندوة؟"; });
+  var cardRanked = ranked(cards, topicScoreDetail, phrase, 7);
+  var topCard = cardRanked[0] || null;
+  var cardTitleWords = topCard
+    ? tokensOf(topCard.item.title).concat(tokensOf(topCard.item.sub),
+        phraseWords((topCard.item.keywords || []).concat((M.topicExtraKeywords || {})[topCard.item.title] || [])))
+    : [];
+  var cardCoversAll = !!topCard && ct.distinctive.every(function (tok) {
+    return matchLevel(tok, cardTitleWords) >= 2;
+  });
+  /* موضوع مش صحي («ندوة عن الكورة»): ما نخطفش السؤال، يكمل عادي.
+     «السل» لوحده مش في كلمات الصحة بصيغته دي، فمطابقة عنوان كارت
+     الموضوع لكل كلمات العبارة بتكفي كدليل إنه موضوع صحي محدد */
+  if (!isHealthRelated(phrase) && !cardCoversAll) return null;
+  var approved = approvedMatch(phrase);
+  var cands = LAST_APPROVED_CANDS.slice();
+  var intro = "<p>دي مادة جاهزة لندوتك عن <b>" + esc(phrase) +
+    "</b>، تقدر تقولها للناس زي ما هي:</p>";
+  /* إجابة معتمدة مكتوبة أصلًا كمادة ندوة عن الموضوع ده (ندوة الدرن) */
+  for (var i = 0; i < cands.length; i++) {
+    var cand = cands[i];
+    if (!/(ندوه|محاضره)/.test(normalize(cand.item.question))) continue;
+    var qWords = tokensOf(cand.item.question).concat(tokensOf(cand.item.keywords || ""));
+    if (ct.distinctive.some(function (tok) { return matchLevel(tok, qWords) >= 2; }))
+      return { kind: "approved", html: intro + approvedReplyHtml(cand.item), voiceQuestion: null };
+  }
+  if (topCard && topCard.score >= 10 && cardCoversAll)
+    return { kind: "topic", html: intro + topicReplyHtml(topCard.item) };
+  if (approved && approvedConfident(approved, cands))
+    return { kind: "approved", html: intro + approvedReplyHtml(approved.item), voiceQuestion: null };
+  if (topCard && topCard.score >= 10)
+    return { kind: "topic", html: intro + topicReplyHtml(topCard.item) };
+  if (approved)
+    return { kind: "approved", html: intro + approvedReplyHtml(approved.item), voiceQuestion: null };
+  if (topCard)
+    return { kind: "topic", html: intro + topicReplyHtml(topCard.item) };
+  return null;
+}
 function nigmReply(q) {
   var nq = normalize(q), ct = contentTokens(q);
   /* 1) طوارئ */
@@ -1575,6 +1666,9 @@ function nigmReply(q) {
     return { kind: "greeting", html: TPL.greetingHtml };
   /* 2ب) خارج الصحة صراحة */
   if (isOffTopicIntent(q, true)) return { kind: "refused", html: TPL.refusedHtml };
+  /* 2ج) ندوة عن موضوع صحي محدد: مادة الموضوع نفسه، مش طريقة الندوة */
+  var seminar = seminarTopicReply(q);
+  if (seminar) return seminar;
   if (unknownDiseaseName(q)) return unknownHealthReply(q, "");
   var vax = vaccineAgeReply(q);
   if (vax) return vax;
@@ -3907,6 +4001,7 @@ if (typeof module !== "undefined" && module.exports) {
     plainTextFromHtml: plainTextFromHtml, wrapCanvasLines: wrapCanvasLines,
     buildAnswerImage: buildAnswerImage, shareAnswerImage: shareAnswerImage,
     formatArabicDate: formatArabicDate, addMonthsClamped: addMonthsClamped,
+    seminarTopicReply: seminarTopicReply, seminarTopicPhrase: seminarTopicPhrase,
     APP_VERSION: APP_VERSION, isNewerVersion: isNewerVersion, checkForUpdate: checkForUpdate,
     showUpdateModal: showUpdateModal, startUpdateDownload: startUpdateDownload };
 }
