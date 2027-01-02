@@ -57,7 +57,7 @@ var COLLOQUIAL_PHRASES = [
   [/فقر دم/g, "انيميا نقص حديد"], [/حرقان وانا بعمل حمام/g, "حرقان البول"],
   [/مش بعرف انام/g, "نوم ارق"], [/نومي وحش/g, "نوم"], [/لبني قليل/g, "رضاعه لبن قليل"],
   [/حركه البيبي قلت/g, "حركه الجنين"],
-  [/جسم[يهك]? بيخس/g, "خسسان نزول وزن"], [/وزن[يهك]? بينزل/g, "خسسان نزول وزن"],
+  [/سكر الحمل/g, "سكر الحمل جلوكوز"], [/جسم[يهك]? بيخس/g, "خسسان نزول وزن"], [/وزن[يهك]? بينزل/g, "خسسان نزول وزن"],
   [/(بيخس|بخس|خسيت) من غير/g, "خسسان نزول وزن"], [/نزول (في )?الوزن/g, "خسسان نزول وزن"],
   [/رفيع اوي/g, "نحافه خسسان"], [/نحيف اوي/g, "نحافه خسسان"],
   [/عايز اخس/g, "اخس تخسيس"], [/عايزه اخس/g, "اخس تخسيس"], [/هقع/g, "دايخ هيقع"],
@@ -480,7 +480,7 @@ function isClearlyOffTopic(q) {
   if (/(وصفه|طريقه عمل).*(كيكه|اكله|طبخه|حلويات|محشي|بسبوسه)/.test(nq)) return true;
   if (/(سعر|بكام).*(سكر|رز|زيت|لحمه|فراخ|بنزين|عيش)/.test(nq)) return true;
   if (/(برمجه|اكتب كود|كود برمجي|اصمم موقع|اعمل تطبيق)/.test(nq)) return true;
-  if (/(الجو بكره|طقس بكره|درجه الحراره بكره|هتمطر)/.test(nq)) return true;
+  if (/(الجو بكره|طقس بكره|درجه الحراره بكره|هتمطر|(الجو|الطقس) (عامل|اخباره|هيكون))/.test(nq)) return true;
   return false;
 }
 function isOffTopicIntent(q, early) {
@@ -1588,7 +1588,8 @@ function childAgeLabel(birthISO, todayInput) {
     var days = diffDays(today, birth);
     return days === 0 ? "مولود النهاردة" : "عمره " + days + (days === 1 ? " يوم" : " أيام");
   }
-  if (months < 12) return "عمره " + months + (months === 2 ? " شهرين" : " شهور");
+  if (months < 12) if (months === 1) return "عمره شهر";
+  return "عمره " + months + (months === 2 ? " شهرين" : " شهور");
   var years = Math.floor(months / 12), rest = months % 12;
   return "عمره " + years + (years === 1 ? " سنة" : years === 2 ? " سنتين" : " سنين") +
     (rest ? " و" + rest + (rest === 2 ? " شهرين" : " شهور") : "");
@@ -1660,7 +1661,7 @@ function homeVaccinationAlertsHtml() {
     .filter(Boolean);
   if (!alerts.length) return "";
   return alerts.map(function (a) {
-    return '<button type="button" class="vax-alert ' + a.kind + '" data-nav="vaccines">' +
+    return '<button type="button" class="vax-alert ' + a.kind + '" data-nav="calculators">' +
       "<strong>تنبيه تطعيمات:</strong> " + esc(a.text) + "</button>";
   }).join("");
 }
@@ -1697,13 +1698,13 @@ function ovulationWindow(lmpISO, cycleLength) {
     fertileStart: addDays(ovulation, -5), fertileEnd: addDays(ovulation, 1),
     nextPeriod: addDays(lmp, cycleLength) };
 }
-function renderVaccines() {
+/* تذكير التطعيمات: أداة جوه قسم الحاسبات الصحية، مش كارت مستقل في الواجهة */
+function vaccinesToolHtml() {
   var children = readChildren();
   var todayISO = isoDate(new Date());
-  var html = backHomeBtn() +
-    '<h2 class="page-title">تذكير تطعيمات الأطفال</h2>' +
-    '<p class="page-sub">دخّل تاريخ ميلاد طفلك وهنحسب لك مواعيد جرعات الجدول المصري الإجباري والجرعة الجاية. البيانات بتتحفظ على جهازك بس، من غير تسجيل.</p>' +
-    '<form id="child-form" class="card tool-card">' +
+  var html =
+    '<form id="child-form" class="card tool-card"><h3>تذكير تطعيمات الأطفال</h3>' +
+    '<p class="muted">دخّل تاريخ ميلاد طفلك وهنحسب لك مواعيد جرعات الجدول المصري الإجباري والجرعة الجاية. البيانات بتتحفظ على جهازك بس، من غير تسجيل.</p>' +
     '<label class="field-label" for="child-name">اسم الطفل (اختياري)</label>' +
     '<input id="child-name" type="text" maxlength="40" autocomplete="off" placeholder="مثال: يوسف">' +
     '<label class="field-label" for="child-birth">تاريخ الميلاد</label>' +
@@ -1742,7 +1743,9 @@ function renderVaccines() {
     }).join("") + "</ol></section>";
   });
   html += '<p class="tool-disclaimer">المواعيد دي حسب الجدول الإجباري العام، ولو جرعة فاتت أو الطفل تعبان يوم التطعيم اسأل الوحدة الصحية عن أنسب معاد للتعويض.</p>';
-  $("view").innerHTML = html;
+  return html;
+}
+function bindVaccinesTool() {
   var form = $("child-form");
   if (form) form.addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -1757,7 +1760,7 @@ function renderVaccines() {
     arr.push({ name: name, birth: birth });
     if (!saveChildren(arr)) { note.textContent = "مش قادر أحفظ على الجهاز دلوقتي."; return; }
     toast("اتحفظ، ودي مواعيد التطعيمات");
-    renderVaccines(); animateView();
+    renderCalculators(); animateView();
   });
   var deletes = document.querySelectorAll("[data-delete-child]");
   for (var i = 0; i < deletes.length; i++) {
@@ -1765,15 +1768,18 @@ function renderVaccines() {
       var arr = readChildren();
       arr.splice(+this.getAttribute("data-delete-child"), 1);
       saveChildren(arr);
-      renderVaccines(); animateView();
+      renderCalculators(); animateView();
     });
   }
 }
+/* أي حالة قديمة لعرض التطعيمات تفتح الحاسبات اللي فيها الأداة */
+function renderVaccines() { renderCalculators(); }
 function renderCalculators() {
   var todayISO = isoDate(new Date());
   $("view").innerHTML = backHomeBtn() +
     '<h2 class="page-title">حاسبات صحية</h2>' +
-    '<p class="page-sub">حسابات سريعة وتقديرية تساعدك تتابع، ومش بديل عن الدكتور.</p>' +
+    '<p class="page-sub">تذكير بمواعيد تطعيمات الأطفال وحسابات سريعة وتقديرية تساعدك تتابع، ومش بديل عن الدكتور.</p>' +
+    vaccinesToolHtml() +
     '<form id="bmi-form" class="card tool-card"><h3>كتلة الجسم</h3>' +
     '<label class="field-label" for="bmi-weight">الوزن بالكيلو</label>' +
     '<input id="bmi-weight" type="number" inputmode="decimal" min="20" max="400" step="0.1" required placeholder="مثال: 70">' +
@@ -1821,6 +1827,7 @@ function renderCalculators() {
         ".<br>الدورة الجاية المتوقعة: " + esc(formatArabicDate(r.nextPeriod)) + "."
       : "دخّل تاريخ صحيح وطول دورة بين 21 و35 يوم.";
   });
+  bindVaccinesTool();
 }
 
 function renderHome() {
@@ -1828,7 +1835,7 @@ function renderHome() {
   $("view").innerHTML =
     '<div class="brand"><img src="assets/nigm-logo.jpg" alt="لوجو المثقف الصحي">' +
     '<div class="brand-name">المثقف الصحي</div></div>' +
-    dailyMessageHtml() + homeVaccinationAlertsHtml() +
+    homeVaccinationAlertsHtml() +
     '<div class="tiles" role="group" aria-label="' + esc(h.tilesGroupLabel) + '">' +
     '<button type="button" class="tile topics" data-nav="topics"><span class="tile-num">١</span>' +
     "<h3>" + esc(h.topicsTile.title) + "</h3><p>" + esc(h.topicsTile.description) + "</p>" +
@@ -1839,11 +1846,8 @@ function renderHome() {
     '<button type="button" class="tile news" data-nav="news"><span class="tile-num">٣</span>' +
     "<h3>أخبار ومقالات صحية</h3><p>أخبار الصحة في مصر من مصادر رسمية، ومقالات توعية تقراها هنا</p>" +
     '<span class="tile-open">افتح الأخبار والمقالات ←</span></button>' +
-    '<button type="button" class="tile vaccines" data-nav="vaccines"><span class="tile-num">٤</span>' +
-    "<h3>تذكير تطعيمات الأطفال</h3><p>دخّل تاريخ ميلاد طفلك واعرف الجرعة الجاية ومعادها</p>" +
-    '<span class="tile-open">افتح تذكير التطعيمات ←</span></button>' +
-    '<button type="button" class="tile calculators" data-nav="calculators"><span class="tile-num">٥</span>' +
-    "<h3>حاسبات صحية</h3><p>كتلة الجسم، معاد الولادة المتوقع، وأيام التبويض</p>" +
+    '<button type="button" class="tile calculators" data-nav="calculators"><span class="tile-num">٤</span>' +
+    "<h3>حاسبات صحية</h3><p>تذكير تطعيمات الأطفال، كتلة الجسم، معاد الولادة المتوقع، وأيام التبويض</p>" +
     '<span class="tile-open">افتح الحاسبات ←</span></button></div>' +
     '<div class="hotlines" role="group" aria-label="' + esc(h.hotlinesGroupLabel) + '">' +
     h.hotlines.map(function (x) {
@@ -1857,7 +1861,6 @@ function renderHome() {
     "</div>" +
     '<div class="contact-line">للشكاوى والاقتراحات: ' +
     '<a class="contact-mail" href="mailto:mrnageb1999@gmail.com?subject=%D8%B4%D9%83%D9%88%D9%89%20%D8%A3%D9%88%20%D8%A7%D9%82%D8%AA%D8%B1%D8%A7%D8%AD%20%E2%80%94%20%D8%A7%D9%84%D9%85%D8%AB%D9%82%D9%81%20%D8%A7%D9%84%D8%B5%D8%AD%D9%8A" aria-label="ابعت بريد إلكتروني للشكاوى والاقتراحات">mrnageb1999@gmail.com</a></div></div>';
-  bindDailyMessage();
 }
 /* ---------- الموضوعات ---------- */
 function sectionCards(s) { return D.topics.filter(function (t) { return t.cat === s.title; }); }
@@ -2015,6 +2018,7 @@ function renderTopics() {
     html += sectionSearchHead('<h2 class="page-title">' + esc(tp.heading) + "</h2>", "topics", topicsSearchOpen) +
       sectionSearchBox("topics", '<input id="topics-search" type="search" aria-label="' + esc(tp.searchAriaLabel) +
       '" placeholder="' + esc(tp.searchPlaceholder) + '" value="' + esc(st.query) + '">', topicsSearchOpen);
+    if (!st.query.trim()) html += dailyMessageHtml();
     if (st.query.trim()) {
       var res = ranked(D.topics, topicScoreDetail, st.query, 3);
       /* بحث نصي بسيط كمان عشان الكلمات الجزئية */
@@ -2063,6 +2067,7 @@ function renderTopics() {
     if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} }
   });
   bindSectionSearch("topics", state.topics, "topics-search", renderTopics);
+  bindDailyMessage();
 }
 function renderCampaign(tp) {
   var c = tp.campaign, st = state.topics;
