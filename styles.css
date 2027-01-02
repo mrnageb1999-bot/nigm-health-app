@@ -648,3 +648,7 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
 @media(prefers-reduced-motion:reduce){
   #nigm-intro{display:none!important}
 }
+
+/* ---------- سماع المقال بصوت الشاب (2027-01-02) ---------- */
+.article-actions{margin:2px 0 12px;border-top:0;padding-top:0}
+.article-actions .action-btn{min-width:72px}

@@ -2302,9 +2302,19 @@ function renderNews() {
       html += '<br><button type="button" class="back-level" data-news-back>→ رجوع للأخبار والمقالات</button>' +
         '<article class="card article-card"><span class="badge">' + esc(a.cat) + "</span>" +
         '<h2 class="page-title">' + esc(a.title) + '</h2><p class="muted">' + esc(a.summary) + "</p>" +
+        '<div class="msg-actions article-actions">' +
+        '<button type="button" class="action-btn speak-btn" data-article-speak data-speak-label="اسمع المقال" aria-pressed="false" aria-label="اسمع المقال بالصوت">' +
+        ACTION_ICONS.speak + "<span>اسمع المقال</span></button>" +
+        '<button type="button" class="action-btn speed-btn" data-article-speed aria-label="سرعة تشغيل المقال ' +
+        speechRateLabel() + '، دوس لتغييرها" title="سرعة المقال: ' + speechRateLabel() + '">' +
+        ACTION_ICONS.speed + "<span>" + speechRateLabel() + "</span></button></div>" +
         a.body.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") +
         sourceDetails(a.sourceName, a.sourceUrl) + "</article><br>" + backHomeBtn();
       $("view").innerHTML = html;
+      var speakBtn = document.querySelector("[data-article-speak]");
+      if (speakBtn) speakBtn.addEventListener("click", function () { playArticleAudio(a, speakBtn); });
+      var speedBtn = document.querySelector("[data-article-speed]");
+      if (speedBtn) speedBtn.addEventListener("click", cycleSpeechRate);
       return;
     }
     st.articleId = null;
@@ -2410,6 +2420,7 @@ function loadWhoNews() {
   });
 }
 function render() {
+  stopSpeaking();
   if (state.view === "topics") renderTopics();
   else if (state.view === "rumors") renderRumors();
   else if (state.view === "news") renderNews();
@@ -2630,9 +2641,10 @@ function setSpeechButtonState(button, speaking) {
   if (!button) return;
   button.classList.toggle("speaking", !!speaking);
   button.setAttribute("aria-pressed", speaking ? "true" : "false");
-  button.setAttribute("aria-label", speaking ? "إيقاف صوت الرد" : "اسمع الرد بالصوت");
+  var speakLabel = button.getAttribute("data-speak-label") || "اسمع الرد";
+  button.setAttribute("aria-label", speaking ? "إيقاف الصوت" : speakLabel + " بالصوت");
   var label = button.querySelector("span");
-  if (label) label.textContent = speaking ? "إيقاف الصوت" : "اسمع الرد";
+  if (label) label.textContent = speaking ? "إيقاف الصوت" : speakLabel;
 }
 function stopSpeaking() {
   currentSpeechToken++;
@@ -2683,13 +2695,17 @@ function speakText(text, button, forceRestart) {
   });
   return true;
 }
-function playVoiceClip(src, button) {
-  if (typeof Audio === "undefined") return false;
+function playVoiceClip(src, button, fallbackText) {
+  if (typeof Audio === "undefined") {
+    return fallbackText ? speakText(fallbackText, button) : false;
+  }
   if (button && currentSpeechButton === button && currentVoiceClip) { stopSpeaking(); return false; }
   stopSpeaking();
   var token = ++currentSpeechToken;
   var audio;
-  try { audio = new Audio(src); } catch (e) { return false; }
+  try { audio = new Audio(src); } catch (e) {
+    return fallbackText ? speakText(fallbackText, button) : false;
+  }
   try {
     audio.playbackRate = speechRate();
     if ("preservesPitch" in audio) audio.preservesPitch = true;
@@ -2703,11 +2719,31 @@ function playVoiceClip(src, button) {
     currentSpeechButton = null;
     if (currentVoiceClip === audio) currentVoiceClip = null;
   }
+  function fail() {
+    if (token !== currentSpeechToken) return;
+    setSpeechButtonState(currentSpeechButton, false);
+    currentSpeechButton = null;
+    if (currentVoiceClip === audio) currentVoiceClip = null;
+    if (fallbackText) speakText(fallbackText, button);
+  }
   audio.addEventListener("ended", done);
-  audio.addEventListener("error", done);
+  audio.addEventListener("error", fail);
   var played = audio.play();
-  if (played && played.catch) played.catch(done);
+  if (played && played.catch) played.catch(fail);
   return true;
+}
+/* مقالات التوعية بصوت الشاب المصري الطبيعي (شاكر، نفس صوت تحية نجم):
+   ملف mp3 لكل مقال في assets/voice/articles/ بيشتغل أوفلاين في الـAPK
+   والويب، ولو الملف مش متاح المقال بيتقال بصوت الجهاز. */
+function articleAudioUrl(article) {
+  return article && article.id ? "assets/voice/articles/" + article.id + ".mp3" : null;
+}
+function playArticleAudio(article, button) {
+  if (!article) return false;
+  var spokenText = article.title + ". " + (article.body || []).join(" ");
+  var url = articleAudioUrl(article);
+  if (!url) return speakText(spokenText, button);
+  return playVoiceClip(url, button, spokenText);
 }
 /* إجابات نجم بصوت شاكر (ar-EG-ShakirNeural): ملف mp3 لكل إجابة معتمدة،
    بيتحمل أونلاين عند الطلب من Cloudflare Pages وبيتخزن في كاش المتصفح
@@ -3338,6 +3374,7 @@ function playNigmIntro(prefillQuestion) {
 }
 function openChat(prefillQuestion) {
   if (nigmIntroActive) return;
+  stopSpeaking();
   var chat = $("chat");
   if (chat && !chat.hidden) {
     /* الشات مفتوح أصلًا: ما نعيدش الترحيب ولا حركة الفتح */
@@ -3402,6 +3439,7 @@ function init() {
       renderNews(); animateView(); window.scrollTo(0, 0); return;
     }
     if (el.hasAttribute("data-news-back")) {
+      stopSpeaking();
       state.news.articleId = null;
       renderNews(); animateView(); window.scrollTo(0, 0); return;
     }
@@ -3516,6 +3554,7 @@ function init() {
   window.__nigmBack = function () {
     if (!$("chat").hidden) { closeChat(); return true; }
     if (state.view === "news" && state.news.articleId) {
+      stopSpeaking();
       state.news.articleId = null; renderNews(); window.scrollTo(0, 0); return true;
     }
     if (state.view !== "home") { go("home"); return true; }
@@ -3544,6 +3583,7 @@ if (typeof module !== "undefined" && module.exports) {
     splitSpeechText: splitSpeechText, voiceInputSupported: voiceInputSupported,
     speechOutputSupported: speechOutputSupported, pickArabicVoice: pickArabicVoice, NIGM_VOICE: NIGM_VOICE, playVoiceClip: playVoiceClip,
     sha256Hex: sha256Hex, answerAudioUrl: answerAudioUrl, playAnswerAudio: playAnswerAudio, ANSWER_AUDIO: ANSWER_AUDIO,
+    articleAudioUrl: articleAudioUrl, playArticleAudio: playArticleAudio,
     speechRate: speechRate, cycleSpeechRate: cycleSpeechRate, speakText: speakText, stopSpeaking: stopSpeaking,
     askNigm: askNigm, renderChoice: renderChoice, goAiPath: goAiPath, waitingText: WAITING_TEXT,
     openChat: openChat, nigmIntroText: NIGM_INTRO_TEXT, nigmIntroMs: NIGM_INTRO_MS,
