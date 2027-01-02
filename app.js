@@ -2433,7 +2433,7 @@ var recognitionInterimText = "";
 var recognitionHadError = false;
 var currentSpeechButton = null;
 var currentSpeechToken = 0;
-/* عبارات ثابتة بصوت محمود المستنسخ (ترحيب وانتظار) */
+/* عبارتا الترحيب والانتظار الثابتتان بصوت شاب مصري طبيعي (شاكر) */
 var NIGM_VOICE = { greeting: "assets/voice/greeting.mp3", waiting: "assets/voice/waiting.mp3" };
 var currentVoiceClip = null;
 /* سرعة تشغيل الرد الصوتي: 1x ثم 1.5x ثم 2x، وبتفضل ثابتة للردود اللي بعدها */
@@ -2713,7 +2713,7 @@ function playVoiceClip(src, button) {
    بيتحمل أونلاين عند الطلب من Cloudflare Pages وبيتخزن في كاش المتصفح
    بعد أول سماع، بدل ما يتضمّن كله في التطبيق. لو الملف مش موجود أو
    مفيش نت ومش متخزن، الرد بيتقال بصوت الجهاز زي قبل كده.
-   الترحيب والانتظار يفضلوا بصوت محمود المستنسخ. */
+   والترحيب والانتظار بصوت شاب مصري طبيعي (شاكر) من ملفات محلية. */
 var ANSWER_AUDIO = {
   baseUrl: "https://nigm-audio.pages.dev/audio/",
   cacheName: "nigm-answer-audio-v1"
@@ -3181,7 +3181,7 @@ function showReplyIn(div, r, opts) {
   var box = $("chat-messages");
   if (box) box.scrollTop = box.scrollHeight;
 }
-/* مسار الذكاء الاصطناعي: رسالة انتظار مكتوبة (وصوت محمود لو السؤال
+/* مسار الذكاء الاصطناعي: رسالة انتظار مكتوبة (وصوت الشاب لو السؤال
    صوتي)، مزامنة فورية الأول يمكن الإجابة وصلت أونلاين، ولو لسه
    مجهول أو اختيارات اترفضت بـ«مش دي» نسأل الوسيط بأقرب إجابات
    موثقة، وأي فشل (أوفلاين/حصة/مفيش رد موثق) يقع على رد المجهول
@@ -3268,7 +3268,13 @@ function askNigm(q, opts) {
     goAiPath(q, reply, opts, typing);
   }, 350);
 }
-function openChat(prefillQuestion) {
+/* ترحيب نجم التفاعلي: النجمة تطلع من مكان الزرار العائم لوسط الشاشة
+   مع فقاعة كلام، وبعدين ترجع مكانها ويظهر الشات. الحركة قصيرة
+   وبتتخطى بالضغط، وبتتلغي خالص مع تقليل الحركة. */
+var NIGM_INTRO_TEXT = "أهلاً، أنا نجم، مساعدك الشخصي للرد على أي سؤال يخص الصحة… الوقاية خير من العلاج";
+var NIGM_INTRO_MS = 2600;
+var nigmIntroActive = false;
+function showChat(prefillQuestion) {
   var chat = $("chat");
   chat.hidden = false;
   chat.classList.remove("chat-closing");
@@ -3284,6 +3290,68 @@ function openChat(prefillQuestion) {
   syncOnline(); /* تحديث الإجابات وإرسال الطابور عند كل فتح للشات */
   if (prefillQuestion) askNigm(prefillQuestion);
   else setTimeout(function () { $("chat-input").focus(); }, 60);
+}
+function playNigmIntro(prefillQuestion) {
+  nigmIntroActive = true;
+  syncOnline(); /* المزامنة تبدأ أثناء الترحيب، مش بعده */
+  var fab = $("nigm-fab");
+  var overlay = document.createElement("div");
+  overlay.id = "nigm-intro";
+  overlay.setAttribute("role", "button");
+  overlay.setAttribute("tabindex", "0");
+  overlay.setAttribute("aria-label", NIGM_INTRO_TEXT + ". دوس في أي مكان للتخطي وفتح المحادثة");
+  overlay.innerHTML =
+    '<div class="nigm-intro-stage" aria-hidden="true">' +
+      '<img class="nigm-intro-star" src="assets/nigm-star.jpg" alt="">' +
+      '<div class="nigm-intro-bubble">' +
+        "<p>أهلاً، أنا نجم، مساعدك الشخصي للرد على أي سؤال يخص الصحة…</p>" +
+        "<strong>الوقاية خير من العلاج</strong>" +
+      "</div>" +
+      '<div class="nigm-intro-skip">دوس في أي مكان للتخطي</div>' +
+    "</div>";
+  document.body.appendChild(overlay);
+  playVoiceClip(NIGM_VOICE.greeting, null);
+  if (fab) fab.style.visibility = "hidden";
+  document.body.style.overflow = "hidden";
+  /* الترحيب حركة وفقاعة كلام وصوت الشاب الطبيعي؛ بيكمل بعد فتح الشات
+     لحد ما يخلص، والتخطي أو سؤال جديد أو قفل الشات بيوقفه */
+  var finished = false, timer = null;
+  function finish(skipped) {
+    if (finished) return;
+    finished = true;
+    if (timer) clearTimeout(timer);
+    if (skipped) stopSpeaking();
+    if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    if (fab) fab.style.visibility = "";
+    nigmIntroActive = false;
+    showChat(prefillQuestion);
+  }
+  overlay.addEventListener("click", function () { finish(true); });
+  overlay.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" || ev.key === " " || ev.key === "Escape") {
+      ev.preventDefault();
+      finish(true);
+    }
+  });
+  timer = setTimeout(function () { finish(false); }, NIGM_INTRO_MS);
+  try { overlay.focus({ preventScroll: true }); } catch (e) {}
+}
+function openChat(prefillQuestion) {
+  if (nigmIntroActive) return;
+  var chat = $("chat");
+  if (chat && !chat.hidden) {
+    /* الشات مفتوح أصلًا: ما نعيدش الترحيب ولا حركة الفتح */
+    if (prefillQuestion) askNigm(prefillQuestion);
+    return;
+  }
+  /* الترحيب لما المستخدم يفتح نجم بنفسه من الزرار العائم؛
+     الفتح بسؤال جاهز من موضوع بيروح للشات على طول،
+     وتقليل الحركة بيفتح الشات مباشرة من غير طبقة ولا صوت تلقائي */
+  if (prefillQuestion || REDUCED_MOTION || typeof document === "undefined" || !document.body) {
+    showChat(prefillQuestion);
+    return;
+  }
+  playNigmIntro(prefillQuestion);
 }
 function closeChat() {
   stopSpeaking();
@@ -3478,6 +3546,7 @@ if (typeof module !== "undefined" && module.exports) {
     sha256Hex: sha256Hex, answerAudioUrl: answerAudioUrl, playAnswerAudio: playAnswerAudio, ANSWER_AUDIO: ANSWER_AUDIO,
     speechRate: speechRate, cycleSpeechRate: cycleSpeechRate, speakText: speakText, stopSpeaking: stopSpeaking,
     askNigm: askNigm, renderChoice: renderChoice, goAiPath: goAiPath, waitingText: WAITING_TEXT,
+    openChat: openChat, nigmIntroText: NIGM_INTRO_TEXT, nigmIntroMs: NIGM_INTRO_MS,
     vaccinationSchedule: vaccinationSchedule, nextVaccination: nextVaccination,
     latestOverdueVaccination: latestOverdueVaccination, vaccinationAlert: vaccinationAlert,
     childAgeLabel: childAgeLabel, readChildren: readChildren, saveChildren: saveChildren,
