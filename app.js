@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "41.0";
+var APP_VERSION = "42.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -1284,14 +1284,18 @@ function validAnswer(a) {
 }
 function mergeAnswers(list) {
   var added = 0, updated = 0;
+  /* فهرس مرة واحدة: قبل كده كل إجابة كانت بتعيد تطبيع كل الأسئلة
+     الموجودة (670×670) فدمج الكاش عند الفتح كان بياخد ثواني ويجمّد التطبيق */
+  var index = {};
+  D.approvedAnswers.forEach(function (x, i) { index[normalize(x.question)] = i; });
   (list || []).forEach(function (a) {
     if (!validAnswer(a)) return;
-    var nq = normalize(a.question), idx = -1;
-    D.approvedAnswers.forEach(function (x, i) { if (normalize(x.question) === nq) idx = i; });
+    var nq = normalize(a.question);
+    var idx = Object.prototype.hasOwnProperty.call(index, nq) ? index[nq] : -1;
     var clean = { question: a.question, answer: a.answer, keywords: a.keywords || "",
                   sourceName: a.sourceName || "", sourceUrl: a.sourceUrl || "" };
     if (idx >= 0) { D.approvedAnswers[idx] = clean; updated++; }
-    else { D.approvedAnswers.push(clean); added++; }
+    else { index[nq] = D.approvedAnswers.length; D.approvedAnswers.push(clean); added++; }
   });
   return { added: added, updated: updated, total: D.approvedAnswers.length };
 }
@@ -3703,8 +3707,15 @@ function closeChat() {
 /* ================= الأحداث والتهيئة ================= */
 function init() {
   renderHome();
-  syncOnline(true);
-  setTimeout(function () { checkForUpdate(); }, 2600);
+  /* المزامنة وفحص التحديث بعد أول عرض وفي وقت فراغ المتصفح،
+     عشان ما ينافسوش فتح التطبيق على المعالج والشبكة */
+  var defer = (typeof window !== "undefined" && window.requestIdleCallback)
+    ? function (fn, ms) { window.requestIdleCallback(fn, { timeout: ms }); }
+    : function (fn, ms) { setTimeout(fn, ms); };
+  defer(function () { syncOnline(true); }, 2000);
+  defer(function () { checkForUpdate(); }, 3500);
+  /* تجهيز فهرس مطابقة نجم في الخلفية عشان أول سؤال ما يستناش بناءه */
+  defer(function () { try { ensureIdf(); } catch (e) {} }, 5000);
   if (typeof window !== "undefined" && window.addEventListener) {
     window.addEventListener("online", function () { syncOnline(true); checkForUpdate(); });
     /* الرجوع للتطبيق من الخلفية: حدّث لو عدى وقت على آخر مزامنة */
@@ -3719,9 +3730,10 @@ function init() {
     splash.classList.add("hide");
     animateView();
     $("nigm-fab").classList.add("fab-in");
-    setTimeout(function () { splash.style.display = "none"; }, 500);
+    setTimeout(function () { splash.style.display = "none"; }, 320);
   }
-  setTimeout(hideSplash, 2100);
+  /* دخلة قصيرة: الشكل زي ما هو بس ما تحجبش الشاشة الرئيسية ثانيتين */
+  setTimeout(hideSplash, 900);
   splash.addEventListener("click", hideSplash);
   splash.addEventListener("keydown", hideSplash);
 

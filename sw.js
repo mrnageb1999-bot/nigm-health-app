@@ -1,5 +1,5 @@
 /* المثقف الصحي — Service Worker: تشغيل أوفلاين بعد أول فتح */
-const CACHE = "nigm-health-v56";
+const CACHE = "nigm-health-v57";
 /* صوت إجابات نجم (شاكر): بيتحمل عند الطلب من Cloudflare Pages وبيتخزن هنا بعد أول سماع */
 const AUDIO_CACHE = "nigm-answer-audio-v1";
 const AUDIO_PREFIX = "https://nigm-audio.pages.dev/"; /* إجابات نجم audio/ والمقالات articles/ والموضوعات topics/ */
@@ -55,14 +55,20 @@ self.addEventListener("fetch", (e) => {
   }
   // طلبات خارجية (مزامنة الإجابات، نموذج الأسئلة، روابط المصادر) تعدي للشبكة مباشرة
   if (url.origin !== self.location.origin || e.request.method !== "GET") return;
-  // ملفات التطبيق: الشبكة أولًا عشان التحديثات توصل، والكاش بديل أوفلاين
+  // ملفات التطبيق: الكاش أولًا عشان الفتح يبقى فوري حتى على نت ضعيف،
+  // والتحديث بيتنزل في الخلفية للفتحة الجاية (وكل نشر بيرفع رقم الكاش)
   e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy));
-        return res;
-      })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }))
+    caches.match(e.request, { ignoreSearch: true }).then((hit) => {
+      const refresh = fetch(e.request)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(e.request, copy));
+          }
+          return res;
+        })
+        .catch(() => hit);
+      return hit || refresh;
+    })
   );
 });

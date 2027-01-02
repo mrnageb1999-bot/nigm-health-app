@@ -20,10 +20,10 @@ img{max-width:100%}
 #splash{
   position:fixed;inset:0;z-index:60;background:var(--navy);
   display:flex;align-items:center;justify-content:center;cursor:pointer;
-  transition:opacity .45s ease;
+  transition:opacity .3s ease;
 }
 #splash.hide{opacity:0;pointer-events:none}
-.splash-inner{text-align:center;padding:24px;animation:splashDrop 1s cubic-bezier(.2,.9,.3,1.15) both}
+.splash-inner{text-align:center;padding:24px;animation:splashDrop .65s cubic-bezier(.2,.9,.3,1.15) both}
 @keyframes splashDrop{
   from{transform:translateY(-70vh);opacity:0}
   60%{opacity:1}
