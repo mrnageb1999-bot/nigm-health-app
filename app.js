@@ -10,6 +10,80 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    إجابات موثقة للوسيط، والوسيط بيرد منها بس بمفتاح مخفي عنده.
    حط عنوان الـWorker المنشور هنا مكان الـplaceholder عشان يشتغل؛
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
+/* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
+   بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
+var APP_VERSION = "39.0";
+var UPDATE_CHECK = {
+  apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
+  dismissedKey: "nigm_update_dismissed",
+  timeoutMs: 8000
+};
+function parseVersionParts(v) {
+  return String(v || "").replace(/^v/i, "").split(".").map(function (x) {
+    var n = parseInt(x, 10); return isNaN(n) ? 0 : n;
+  });
+}
+function isNewerVersion(latest, current) {
+  var a = parseVersionParts(latest), b = parseVersionParts(current);
+  for (var i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  }
+  return false;
+}
+var updateCheckDone = false;
+function showUpdateBanner(version, url) {
+  if (typeof document === "undefined" || !document.body) return;
+  var old = document.getElementById("update-banner");
+  if (old) old.remove();
+  var bar = document.createElement("div");
+  bar.id = "update-banner";
+  bar.setAttribute("role", "alert");
+  bar.innerHTML =
+    '<span class="update-banner-text">في تحديث جديد للتطبيق (إصدار ' + esc(version) + ')</span>' +
+    '<a class="update-banner-btn" href="' + esc(url) + '" target="_blank" rel="noopener">حدّث دلوقتي</a>' +
+    '<button type="button" class="update-banner-later" aria-label="تأجيل التحديث">بعدين</button>';
+  bar.querySelector(".update-banner-later").addEventListener("click", function () {
+    try { localStorage.setItem(UPDATE_CHECK.dismissedKey, version); } catch (e) {}
+    bar.remove();
+  });
+  document.body.appendChild(bar);
+}
+/* فحص تحديث عند الفتح — نسخة الأندرويد بس (file://)؛ نسخة الويب
+   بتتحدث لوحدها. أي فشل (مفيش نت/الخدمة واقعة) بيعدي في صمت. */
+function checkForUpdate(fetchFn) {
+  if (updateCheckDone) return Promise.resolve(null);
+  if (typeof location === "undefined" || location.protocol !== "file:") return Promise.resolve(null);
+  var f = fetchFn || (typeof fetch !== "undefined" ? fetch : null);
+  if (!f) return Promise.resolve(null);
+  updateCheckDone = true;
+  var opts = { headers: { "Accept": "application/vnd.github+json" } };
+  var timer = null;
+  if (typeof AbortController !== "undefined") {
+    var ctl = new AbortController();
+    opts.signal = ctl.signal;
+    timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, UPDATE_CHECK.timeoutMs);
+  }
+  return f(UPDATE_CHECK.apiUrl, opts).then(function (res) {
+    if (timer) clearTimeout(timer);
+    if (!res || !res.ok) return null;
+    return res.json();
+  }).then(function (rel) {
+    if (!rel || !rel.tag_name) return null;
+    var latest = String(rel.tag_name).replace(/^v/i, "");
+    if (!isNewerVersion(latest, APP_VERSION)) return null;
+    var dismissed = null;
+    try { dismissed = localStorage.getItem(UPDATE_CHECK.dismissedKey); } catch (e) {}
+    if (dismissed === latest) return null;
+    var apk = (rel.assets || []).filter(function (a) {
+      return a && /\.apk$/i.test(a.name || "") && a.browser_download_url;
+    })[0];
+    var url = apk ? apk.browser_download_url : rel.html_url;
+    if (!url) return null;
+    showUpdateBanner(latest, url);
+    return { version: latest, url: url };
+  }).catch(function () { if (timer) clearTimeout(timer); return null; });
+}
+
 var NIGM_AI = {
   proxyUrl: "https://nigm-ai.mrnageb1999.workers.dev/ask",
   timeoutMs: 20000
@@ -3462,8 +3536,9 @@ function closeChat() {
 function init() {
   renderHome();
   syncOnline(true);
+  setTimeout(function () { checkForUpdate(); }, 2600);
   if (typeof window !== "undefined" && window.addEventListener) {
-    window.addEventListener("online", function () { syncOnline(true); });
+    window.addEventListener("online", function () { syncOnline(true); checkForUpdate(); });
     /* الرجوع للتطبيق من الخلفية: حدّث لو عدى وقت على آخر مزامنة */
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden) syncOnline();
@@ -3651,6 +3726,7 @@ if (typeof module !== "undefined" && module.exports) {
     renderVaccines: renderVaccines, renderCalculators: renderCalculators,
     plainTextFromHtml: plainTextFromHtml, wrapCanvasLines: wrapCanvasLines,
     buildAnswerImage: buildAnswerImage, shareAnswerImage: shareAnswerImage,
-    formatArabicDate: formatArabicDate, addMonthsClamped: addMonthsClamped };
+    formatArabicDate: formatArabicDate, addMonthsClamped: addMonthsClamped,
+    APP_VERSION: APP_VERSION, isNewerVersion: isNewerVersion, checkForUpdate: checkForUpdate };
 }
 })();
