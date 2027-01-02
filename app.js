@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "45.0";
+var APP_VERSION = "46.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -1944,7 +1944,6 @@ function renderFavorites() {
         '<span class="open-link">افتح ←</span></button></div>';
     }).join("");
   }
-  html += "<br>" + backHomeBtn();
   $("view").innerHTML = html;
 }
 
@@ -2693,7 +2692,6 @@ function renderTopics() {
         }).join("") + "</div>";
     }
   }
-  html += "<br>" + backHomeBtn();
   $("view").innerHTML = html;
   var topicSpeakBtn = document.querySelector("[data-topic-speak]");
   if (topicSpeakBtn && st.card)
@@ -2804,7 +2802,7 @@ function renderRumors() {
     rp.howSteps.map(function (s) {
       return '<div class="how-step"><span class="step-num">' + esc(s.number) + "</span><div><b>" +
         esc(s.title) + "</b><br>" + esc(s.text) + "</div></div>";
-    }).join("") + "</div><br>" + backHomeBtn();
+    }).join("") + "</div>";
   $("view").innerHTML = html;
   var si = $("rumors-search");
   if (si) si.addEventListener("input", function () {
@@ -2941,7 +2939,7 @@ function renderNews() {
         speechRateLabel() + '، دوس لتغييرها" title="سرعة المقال: ' + speechRateLabel() + '">' +
         ACTION_ICONS.speed + "<span>" + speechRateLabel() + "</span></button></div>" +
         a.body.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") +
-        sourceDetails(a.sourceName, a.sourceUrl) + "</article><br>" + backHomeBtn();
+        sourceDetails(a.sourceName, a.sourceUrl) + "</article>";
       $("view").innerHTML = html;
       var speakBtn = document.querySelector("[data-article-speak]");
       if (speakBtn) speakBtn.addEventListener("click", function () { playArticleAudio(a, speakBtn); });
@@ -2995,7 +2993,6 @@ function renderNews() {
       '<span class="badge">' + esc(a.cat) + "</span><h3>" + esc(a.title) + "</h3>" +
       '<p class="muted">' + esc(a.summary) + '</p><span class="open-link">اقرأ المقال ←</span></button></div>';
   }).join("") : '<div class="empty-note">مفيش مقال مطابق لبحثك.</div>';
-  html += "<br>" + backHomeBtn();
   $("view").innerHTML = html;
   var si = $("news-search");
   if (si) si.addEventListener("input", function () {
