@@ -1974,6 +1974,14 @@ function renderTopics() {
     html += '<br><button type="button" class="back-level" data-topics-back>→ رجوع</button>' +
       '<article class="card"><span class="badge">' + esc(MAIN_SHORT[t.cat] || t.cat) + " ← " + esc(t.sub) + "</span>" +
       '<h2 class="page-title">' + esc(t.title) + '</h2><p class="muted">' + esc(t.short) + "</p>" +
+      (topicAudioId(t)
+        ? '<div class="msg-actions article-actions">' +
+          '<button type="button" class="action-btn speak-btn" data-topic-speak data-speak-label="اسمع الموضوع" aria-pressed="false" aria-label="اسمع الموضوع بالصوت">' +
+          ACTION_ICONS.speak + "<span>اسمع الموضوع</span></button>" +
+          '<button type="button" class="action-btn speed-btn" data-topic-speed aria-label="سرعة تشغيل الموضوع ' +
+          speechRateLabel() + '، دوس لتغييرها" title="سرعة الموضوع: ' + speechRateLabel() + '">' +
+          ACTION_ICONS.speed + "<span>" + speechRateLabel() + "</span></button></div>"
+        : "") +
       '<div class="detail-block"><p>' + esc(t.what) + "</p></div>" +
       (t.signs ? '<div class="detail-block"><div class="detail-label">' + esc(signsLabel) + "</div><p>" + esc(t.signs) + "</p></div>" : "") +
       (t.prevent ? '<div class="detail-block"><div class="detail-label">' + esc(preventLabel) + "</div><p>" + esc(t.prevent) + "</p></div>" : "") +
@@ -2070,6 +2078,11 @@ function renderTopics() {
   }
   html += "<br>" + backHomeBtn();
   $("view").innerHTML = html;
+  var topicSpeakBtn = document.querySelector("[data-topic-speak]");
+  if (topicSpeakBtn && st.card)
+    topicSpeakBtn.addEventListener("click", function () { playTopicAudio(st.card, topicSpeakBtn); });
+  var topicSpeedBtn = document.querySelector("[data-topic-speed]");
+  if (topicSpeedBtn) topicSpeedBtn.addEventListener("click", cycleSpeechRate);
   var si = $("topics-search");
   if (si) si.addEventListener("input", function () {
     state.topics.query = si.value;
@@ -2744,6 +2757,36 @@ function playArticleAudio(article, button) {
   if (!article) return false;
   var spokenText = article.title + ". " + (article.body || []).join(" ");
   var url = articleAudioUrl(article);
+  if (!url) return speakText(spokenText, button);
+  return playCachedAudio(url, spokenText, button);
+}
+/* كروت الموضوعات بصوت محمود نفسه (تسجيلاته الشخصية، بيسجلها دفعات):
+   ملف mp3 لكل كارت على Cloudflare Pages (nigm-audio/topics/) برقم
+   الموضوع في فولدر التسجيل، بيتحمل أونلاين أول مرة وبيتخزن على
+   الجهاز بعد كده. الزرار بيظهر بس للكروت اللي في القايمة دي،
+   وكل ما محمود يسجل دفعة جديدة بنزود عناوينها هنا ونرفع ملفاتها.
+   الربط بالعنوان مش بترتيب الكارت عشان الترتيب ممكن يتغير. */
+var TOPIC_AUDIO_BASE = "https://nigm-audio.pages.dev/topics/";
+var TOPIC_AUDIO = {
+  "النظافة الشخصية وغسل الإيدين": "010",
+  "الرياضة والنشاط البدني": "011",
+  "التغذية السليمة": "012",
+  "الإقلاع عن التدخين والفيب": "013",
+  "سوء نمط الحياة وعواقبه": "014",
+  "العمود الفقري وضعف الإبصار": "015"
+};
+function topicAudioId(topic) {
+  return topic && TOPIC_AUDIO[topic.title] ? TOPIC_AUDIO[topic.title] : null;
+}
+function topicAudioUrl(topic) {
+  var id = topicAudioId(topic);
+  return id ? TOPIC_AUDIO_BASE + id + ".mp3" : null;
+}
+function playTopicAudio(topic, button) {
+  if (!topic) return false;
+  var spokenText = [topic.title, topic.short, topic.what, topic.signs, topic.prevent, topic.care]
+    .filter(Boolean).join(". ");
+  var url = topicAudioUrl(topic);
   if (!url) return speakText(spokenText, button);
   return playCachedAudio(url, spokenText, button);
 }
@@ -3460,6 +3503,7 @@ function init() {
       st.openSubs[sub] = !st.openSubs[sub]; renderTopics(); return;
     }
     if (el.hasAttribute("data-topic")) {
+      stopSpeaking();
       st.card = D.topics[+el.getAttribute("data-topic")];
       st.prevLevel = st.level; st.level = "card";
       renderTopics(); animateView(); window.scrollTo(0, 0); return;
@@ -3471,6 +3515,7 @@ function init() {
       st.openWeeks[key] = !st.openWeeks[key]; renderTopics(); bindCampSearch(); return;
     }
     if (el.hasAttribute("data-topics-back")) {
+      stopSpeaking();
       if (st.level === "card") st.level = st.prevLevel && st.prevLevel !== "card" ? st.prevLevel : (st.section ? "section" : "sections");
       else if (st.level === "campaign") {
         st.section = D.sections.filter(function (x) { return x.title === "مبادرات رئاسية وحملات توعوية"; })[0];
@@ -3582,12 +3627,13 @@ if (typeof module !== "undefined" && module.exports) {
     mergeAnswers: mergeAnswers, saveUnknownQuestion: saveUnknownQuestion, NIGM_SYNC: NIGM_SYNC,
     aiAsk: aiAsk, nearestApprovedAnswers: nearestApprovedAnswers, NIGM_AI: NIGM_AI,
     campaignMessages: CAMP_MESSAGES, articles: ARTICLES, newsLinks: NEWS_LINKS, isEgyptNews: isEgyptNews,
-    renderNews: renderNews, renderHome: renderHome, state: state,
+    renderNews: renderNews, renderHome: renderHome, renderTopics: renderTopics, state: state,
     cleanSpeechText: cleanSpeechText, speechTextFromHtml: speechTextFromHtml,
     splitSpeechText: splitSpeechText, voiceInputSupported: voiceInputSupported,
     speechOutputSupported: speechOutputSupported, pickArabicVoice: pickArabicVoice, NIGM_VOICE: NIGM_VOICE, playVoiceClip: playVoiceClip,
     sha256Hex: sha256Hex, answerAudioUrl: answerAudioUrl, playAnswerAudio: playAnswerAudio, ANSWER_AUDIO: ANSWER_AUDIO,
     articleAudioUrl: articleAudioUrl, playArticleAudio: playArticleAudio,
+    topicAudioId: topicAudioId, topicAudioUrl: topicAudioUrl, playTopicAudio: playTopicAudio, TOPIC_AUDIO: TOPIC_AUDIO,
     speechRate: speechRate, cycleSpeechRate: cycleSpeechRate, speakText: speakText, stopSpeaking: stopSpeaking,
     askNigm: askNigm, renderChoice: renderChoice, goAiPath: goAiPath, waitingText: WAITING_TEXT,
     openChat: openChat, nigmIntroText: NIGM_INTRO_TEXT, nigmIntroMs: NIGM_INTRO_MS,
