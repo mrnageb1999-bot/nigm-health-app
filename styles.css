@@ -737,6 +737,10 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
 .notify-chip{background:#f5b301;color:#0a1e5e;border-color:#d99a00;font-weight:800}
 .tool-chip:disabled{opacity:.4;cursor:default}
 .font-tools{display:inline-flex;gap:6px}
+.settings-chip{padding:9px 26px;font-size:16px}
+.settings-row{margin-bottom:12px}
+.settings-row h3{margin:0 0 6px;color:var(--navy);font-size:19px}
+.settings-row p{margin:0 0 12px;line-height:1.7}
 .topic-card-wrap,.fav-card,.rumor-card,.detail-card{position:relative}
 .topic-card-wrap{padding:0;overflow:hidden}
 .topic-card-wrap .topic-card-btn{

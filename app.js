@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "48.0";
+var APP_VERSION = "49.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -1912,23 +1912,47 @@ function toggleTheme() {
   applyPrefs();
   return next;
 }
+/* زر واحد في الواجهة، وكل التحكمات جوه صفحة الإعدادات */
 function homeToolsHtml() {
+  return '<div class="home-tools">' +
+    '<button type="button" class="tool-chip settings-chip" data-nav="settings">⚙️ الإعدادات</button></div>';
+}
+function notifySettingsHtml() {
+  var bridge = androidNotify();
+  if (bridge) {
+    if (bridge.permissionState() === "granted")
+      return '<p class="muted">التنبيهات مفعّلة، وهتوصلك إشعارات حتى والتطبيق مقفول.</p>' +
+        '<button type="button" class="tool-chip notify-chip" data-notify-test>ابعت إشعار تجريبي 🔔</button>';
+    return '<p class="muted">فعّل التنبيهات عشان توصلك إشعارات حتى والتطبيق مقفول.</p>' +
+      '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>';
+  }
+  if (typeof window !== "undefined" && "Notification" in window && window.Notification) {
+    if (window.Notification.permission === "granted")
+      return '<p class="muted">التنبيهات مفعّلة في المتصفح.</p>' +
+        '<button type="button" class="tool-chip notify-chip" data-notify-test>ابعت إشعار تجريبي 🔔</button>';
+    return '<p class="muted">فعّل التنبيهات عشان توصلك تنبيهات المتصفح.</p>' +
+      '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>';
+  }
+  return '<p class="muted">التنبيهات هتظهر جوه التطبيق لما تفتحه.</p>';
+}
+function renderSettings() {
   var idx = fontLevelIndex(), dark = currentTheme() === "dark";
-  var notify = "";
-  if (androidNotify() && androidNotify().permissionState() !== "granted")
-    notify = '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>';
-  else if (!androidNotify() && typeof window !== "undefined" && "Notification" in window &&
-      window.Notification && window.Notification.permission !== "granted")
-    notify = '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>';
-  return '<div class="home-tools" role="group" aria-label="المفضلة وحجم الخط والوضع الليلي">' +
-    '<button type="button" class="tool-chip" data-nav="favorites">★ المفضلة</button>' +
+  $("view").innerHTML = backHomeBtn() + '<h2 class="page-title">⚙️ الإعدادات</h2>' +
+    '<div class="card settings-row"><h3>★ المفضلة</h3>' +
+    '<p class="muted">الموضوعات والمقالات والشائعات اللي حفظتها.</p>' +
+    '<button type="button" class="tool-chip" data-nav="favorites">افتح المفضلة</button></div>' +
+    '<div class="card settings-row"><h3>حجم الخط</h3>' +
+    '<p class="muted">كبّر أو صغّر خط التطبيق زي ما يريح عينك.</p>' +
     '<span class="font-tools" role="group" aria-label="حجم الخط">' +
     '<button type="button" class="tool-chip" data-font="-1" aria-label="صغّر الخط"' +
     (idx === 0 ? " disabled" : "") + '>A−</button>' +
     '<button type="button" class="tool-chip" data-font="1" aria-label="كبّر الخط"' +
-    (idx === FONT_LEVELS.length - 1 ? " disabled" : "") + '>A+</button></span>' +
+    (idx === FONT_LEVELS.length - 1 ? " disabled" : "") + '>A+</button></span></div>' +
+    '<div class="card settings-row"><h3>' + (dark ? "☀️ الوضع النهاري" : "🌙 الوضع الليلي") + '</h3>' +
+    '<p class="muted">' + (dark ? "ارجع للألوان الفاتحة." : "ألوان داكنة مريحة للعين بالليل.") + '</p>' +
     '<button type="button" class="tool-chip" data-theme-toggle aria-pressed="' + (dark ? "true" : "false") + '">' +
-    (dark ? "☀️ نهاري" : "🌙 ليلي") + "</button>" + notify + "</div>";
+    (dark ? "☀️ نهاري" : "🌙 ليلي") + "</button></div>" +
+    '<div class="card settings-row"><h3>🔔 التنبيهات</h3>' + notifySettingsHtml() + "</div>";
 }
 function renderFavorites() {
   var favs = readFavorites();
@@ -2409,7 +2433,7 @@ if (typeof window !== "undefined") {
   window.__nigmNotifyPermission = function (granted) {
     toast(granted ? "اتفعّلت التنبيهات 🔔" : "تمام، التنبيهات هتظهر جوه التطبيق لما تفتحه");
     syncNativeNotifications();
-    if (state.view === "home") renderHome();
+    if (state.view === "home" || state.view === "settings") render();
   };
 }
 
@@ -3197,6 +3221,7 @@ function render() {
   else if (state.view === "vaccines") renderVaccines();
   else if (state.view === "calculators") renderCalculators();
   else if (state.view === "favorites") renderFavorites();
+  else if (state.view === "settings") renderSettings();
   else renderHome();
   animateView();
   window.scrollTo(0, 0);
@@ -4264,7 +4289,7 @@ function init() {
   splash.addEventListener("keydown", hideSplash);
 
   document.addEventListener("click", function (ev) {
-    var el = ev.target.closest ? ev.target.closest("[data-fav],[data-fav-open],[data-font],[data-theme-toggle],[data-notify],[data-nav],[data-section],[data-sub],[data-topic],[data-month],[data-cat],[data-rumor-toggle],[data-topics-back],[data-open-campaign],[data-week],[data-copy-topic],[data-copy-rumor],[data-copy-camp],[data-ask-nigm],[data-suggest-q],[data-article],[data-news-back]") : null;
+    var el = ev.target.closest ? ev.target.closest("[data-fav],[data-fav-open],[data-font],[data-theme-toggle],[data-notify],[data-notify-test],[data-nav],[data-section],[data-sub],[data-topic],[data-month],[data-cat],[data-rumor-toggle],[data-topics-back],[data-open-campaign],[data-week],[data-copy-topic],[data-copy-rumor],[data-copy-camp],[data-ask-nigm],[data-suggest-q],[data-article],[data-news-back]") : null;
     if (!el) return;
     var st = state.topics;
     if (el.hasAttribute("data-fav")) {
@@ -4288,9 +4313,18 @@ function init() {
     }
     if (el.hasAttribute("data-font")) {
       setFontLevel(fontLevelIndex() + (+el.getAttribute("data-font")));
-      renderHome(); return;
+      render(); return;
     }
-    if (el.hasAttribute("data-theme-toggle")) { toggleTheme(); renderHome(); return; }
+    if (el.hasAttribute("data-theme-toggle")) { toggleTheme(); render(); return; }
+    if (el.hasAttribute("data-notify-test")) {
+      var nbridge = androidNotify();
+      try {
+        if (nbridge && nbridge.sendTest) nbridge.sendTest();
+        else if (window.Notification && window.Notification.permission === "granted")
+          new window.Notification("المثقف الصحي", { body: "ده إشعار تجريبي، التنبيهات شغالة 🔔" });
+      } catch (e) {}
+      return;
+    }
     if (el.hasAttribute("data-notify")) {
       var bridge = androidNotify();
       if (bridge) { try { bridge.requestPermission(); } catch (e) {} return; }
@@ -4301,7 +4335,7 @@ function init() {
       try {
         window.Notification.requestPermission().then(function (perm) {
           toast(perm === "granted" ? "اتفعّلت التنبيهات 🔔" : "التنبيهات هتظهر جوه التطبيق لما تفتحه");
-          renderHome();
+          render();
         });
       } catch (e) { toast("التنبيهات هتظهر جوه التطبيق لما تفتحه"); }
       return;
@@ -4475,6 +4509,7 @@ if (typeof module !== "undefined" && module.exports) {
     seminarTopicReply: seminarTopicReply, seminarTopicPhrase: seminarTopicPhrase,
     readFavorites: readFavorites, toggleFavorite: toggleFavorite, isFavorite: isFavorite,
     favBtnHtml: favBtnHtml, renderFavorites: renderFavorites, homeToolsHtml: homeToolsHtml,
+    renderSettings: renderSettings, notifySettingsHtml: notifySettingsHtml,
     FONT_LEVELS: FONT_LEVELS, fontLevelIndex: fontLevelIndex, setFontLevel: setFontLevel,
     currentTheme: currentTheme, toggleTheme: toggleTheme, applyPrefs: applyPrefs,
     worldDayDateInYear: worldDayDateInYear, upcomingWorldDayAlerts: upcomingWorldDayAlerts,
