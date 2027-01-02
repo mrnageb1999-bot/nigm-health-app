@@ -679,21 +679,49 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
 .article-actions{margin:2px 0 12px;border-top:0;padding-top:0}
 .article-actions .action-btn{min-width:72px}
 
-/* ---------- بانر تحديث التطبيق ---------- */
-#update-banner{
-  position:fixed;top:12px;left:12px;right:12px;z-index:55;
-  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+/* ---------- نافذة تحديث التطبيق وشريط تقدم التنزيل ---------- */
+#update-modal{
+  position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;
+  background:rgba(10,30,94,.55);padding:16px;animation:fabIn .35s ease both;
+}
+.update-card{
+  background:#fff;color:var(--navy);width:100%;max-width:430px;
+  border:2px solid var(--gold2);border-radius:20px;padding:20px;
+  box-shadow:0 18px 44px rgba(10,30,94,.4);
+}
+.update-head{display:flex;align-items:center;gap:10px;border-bottom:2px solid var(--gold2);padding-bottom:12px}
+.update-head h2{margin:0;font-size:22px;font-weight:800;flex:1}
+.update-refresh{
+  width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;
+  background:var(--navy);color:var(--gold2);font-size:24px;font-weight:800;flex:0 0 auto;
+}
+.update-lead{color:var(--blue);font-weight:800;font-size:17px;margin:14px 0 12px}
+.update-versions{border:1.5px solid #d7e0f2;border-radius:14px;padding:6px 14px;background:var(--cream)}
+.update-vrow{display:flex;justify-content:space-between;align-items:center;padding:9px 0;font-weight:700}
+.update-vrow + .update-vrow{border-top:1px solid #e3e9f6}
+.update-vrow b{font-size:17px}
+.update-status{min-height:22px;margin:10px 0 4px;font-weight:700;color:var(--blue)}
+.update-download{
+  width:100%;background:var(--navy);color:#fff;border:2px solid var(--gold2);
+  border-radius:14px;padding:14px;font-size:18px;font-weight:800;margin-top:8px;
+}
+.update-actions{display:flex;gap:10px;margin-top:10px}
+.update-actions button{
+  flex:1;background:#fff;color:var(--navy);border:1.5px solid var(--navy);
+  border-radius:14px;padding:12px;font-size:16px;font-weight:800;
+}
+#update-progress{
+  position:fixed;top:12px;left:12px;right:12px;z-index:75;
   background:var(--navy);color:#fff;border:2px solid var(--gold2);
   border-radius:var(--radius);padding:12px 14px;
-  box-shadow:0 10px 28px rgba(10,30,94,.35);
-  animation:fabIn .45s ease both;
+  box-shadow:0 10px 28px rgba(10,30,94,.35);animation:fabIn .35s ease both;
 }
-.update-banner-text{font-weight:800;flex:1 1 auto;min-width:150px}
-.update-banner-btn{
-  background:var(--gold2);color:var(--navy);font-weight:800;text-decoration:none;
-  border-radius:999px;padding:8px 18px;white-space:nowrap;
+.update-progress-text{font-weight:800;margin-bottom:8px}
+.update-progress-track{height:10px;border-radius:999px;background:rgba(255,255,255,.25);overflow:hidden}
+.update-progress-fill{height:100%;background:var(--gold2);border-radius:999px;transition:width .3s ease}
+.update-progress-actions{display:flex;gap:10px}
+.update-progress-actions button{
+  flex:1;border-radius:999px;padding:10px 14px;font-weight:800;font-size:16px;
 }
-.update-banner-later{
-  background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);
-  border-radius:999px;padding:8px 14px;font-weight:700;
-}
+.update-install,.update-retry{background:var(--gold2);color:var(--navy);border:0}
+.update-progress-back{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6)}

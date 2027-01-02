@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "40.0";
+var APP_VERSION = "41.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -31,57 +31,198 @@ function isNewerVersion(latest, current) {
   return false;
 }
 var updateCheckDone = false;
-function showUpdateBanner(version, url) {
-  if (typeof document === "undefined" || !document.body) return;
-  var old = document.getElementById("update-banner");
+var updateInfo = null;          /* {version, url} للإصدار المتاح */
+var updateDownloading = false;
+var updateDownloaded = false;
+var lastUpdateCheckStatus = ""; /* newer | uptodate | error */
+
+/* نافذة التحديث: الإصدار المثبت والمتاح + تنزيل/فحص/رجوع */
+function closeUpdateModal() {
+  var old = document.getElementById("update-modal");
   if (old) old.remove();
-  var bar = document.createElement("div");
-  bar.id = "update-banner";
-  bar.setAttribute("role", "alert");
-  bar.innerHTML =
-    '<span class="update-banner-text">في تحديث جديد للتطبيق (إصدار ' + esc(version) + ')</span>' +
-    '<a class="update-banner-btn" href="' + esc(url) + '" target="_blank" rel="noopener">حدّث دلوقتي</a>' +
-    '<button type="button" class="update-banner-later" aria-label="تأجيل التحديث">بعدين</button>';
-  bar.querySelector(".update-banner-later").addEventListener("click", function () {
-    try { localStorage.setItem(UPDATE_CHECK.dismissedKey, version); } catch (e) {}
-    bar.remove();
+}
+function dismissUpdate() {
+  if (updateInfo) {
+    try { localStorage.setItem(UPDATE_CHECK.dismissedKey, updateInfo.version); } catch (e) {}
+  }
+  closeUpdateModal();
+}
+function showUpdateModal(version, url) {
+  if (typeof document === "undefined" || !document.body) return;
+  updateInfo = { version: version, url: url };
+  closeUpdateModal();
+  var oldBar = document.getElementById("update-banner");
+  if (oldBar) oldBar.remove();
+  var wrap = document.createElement("div");
+  wrap.id = "update-modal";
+  wrap.innerHTML =
+    '<div class="update-card" role="dialog" aria-modal="true" aria-label="تحديثات المثقف الصحي">' +
+      '<div class="update-head"><span class="update-refresh" aria-hidden="true">↻</span>' +
+      '<h2>تحديثات المثقف الصحي</h2></div>' +
+      '<p class="update-lead">في إصدار جديد جاهز للتنزيل.</p>' +
+      '<div class="update-versions">' +
+        '<div class="update-vrow"><span>الإصدار المثبّت</span><b dir="ltr">' + esc(APP_VERSION) + '</b></div>' +
+        '<div class="update-vrow"><span>الإصدار المتاح</span><b dir="ltr">' + esc(version) + '</b></div>' +
+      '</div>' +
+      '<p class="update-status" aria-live="polite"></p>' +
+      '<button type="button" class="update-download">تنزيل التحديث</button>' +
+      '<div class="update-actions">' +
+        '<button type="button" class="update-recheck">فحص مرة تانية</button>' +
+        '<button type="button" class="update-back">رجوع</button>' +
+      '</div>' +
+    '</div>';
+  wrap.querySelector(".update-download").addEventListener("click", startUpdateDownload);
+  wrap.querySelector(".update-back").addEventListener("click", dismissUpdate);
+  wrap.querySelector(".update-recheck").addEventListener("click", function () {
+    var status = wrap.querySelector(".update-status");
+    status.textContent = "بنفحص دلوقتي…";
+    checkForUpdate(null, { force: true, ignoreDismissed: true }).then(function (res) {
+      if (!document.getElementById("update-modal")) return;
+      if (res && res.version) {
+        status.textContent = res.version === version
+          ? "ده أحدث إصدار متاح، نزّله من الزرار اللي فوق."
+          : "في إصدار أحدث كمان: " + res.version;
+      } else if (lastUpdateCheckStatus === "uptodate") {
+        status.textContent = "انت على أحدث إصدار.";
+      } else {
+        status.textContent = "مش قادرين نفحص دلوقتي، اتأكد من النت وحاول تاني.";
+      }
+    });
   });
-  document.body.appendChild(bar);
+  wrap.addEventListener("click", function (ev) { if (ev.target === wrap) dismissUpdate(); });
+  document.body.appendChild(wrap);
+}
+
+/* شريط تقدم التنزيل فوق الشاشة */
+function updateProgressBar() {
+  var bar = document.getElementById("update-progress");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "update-progress";
+    document.body.appendChild(bar);
+  }
+  return bar;
+}
+function showUpdateProgress(pct) {
+  var bar = updateProgressBar();
+  pct = Math.max(0, Math.min(100, Math.round(pct || 0)));
+  bar.innerHTML =
+    '<div class="update-progress-text">المثقف الصحي · تنزيل التحديث: <b dir="ltr">' + pct + '%</b></div>' +
+    '<div class="update-progress-track"><div class="update-progress-fill" style="width:' + pct + '%"></div></div>';
+}
+function showUpdateDone() {
+  updateDownloading = false;
+  updateDownloaded = true;
+  var bar = updateProgressBar();
+  bar.innerHTML =
+    '<div class="update-progress-text">اكتمل تنزيل التحديث، جاهز للتثبيت.</div>' +
+    '<div class="update-progress-actions">' +
+      '<button type="button" class="update-install">تثبيت التحديث</button>' +
+      '<button type="button" class="update-progress-back">رجوع</button>' +
+    '</div>';
+  bar.querySelector(".update-install").addEventListener("click", installUpdate);
+  bar.querySelector(".update-progress-back").addEventListener("click", function () { bar.remove(); });
+}
+function showUpdateError() {
+  updateDownloading = false;
+  var bar = updateProgressBar();
+  bar.innerHTML =
+    '<div class="update-progress-text">فشل تنزيل التحديث، اتأكد من النت وحاول تاني.</div>' +
+    '<div class="update-progress-actions">' +
+      '<button type="button" class="update-retry">محاولة تانية</button>' +
+      '<button type="button" class="update-progress-back">رجوع</button>' +
+    '</div>';
+  bar.querySelector(".update-retry").addEventListener("click", startUpdateDownload);
+  bar.querySelector(".update-progress-back").addEventListener("click", function () { bar.remove(); });
+}
+function installUpdate() {
+  /* في الأندرويد الجسر الأصلي بيفتح مثبّت النظام على الملف المحمّل.
+     من غير جسر (ويب/نسخة قديمة) بنفتح لينك التحميل في المتصفح كبديل. */
+  if (typeof window !== "undefined" && window.AndroidUpdate && window.AndroidUpdate.install) {
+    window.AndroidUpdate.install();
+    return;
+  }
+  if (updateInfo && updateInfo.url) window.open(updateInfo.url, "_blank");
+}
+function startUpdateDownload() {
+  if (!updateInfo || updateDownloading) return;
+  updateDownloading = true;
+  updateDownloaded = false;
+  closeUpdateModal();
+  showUpdateProgress(0);
+  /* الأندرويد: تنزيل أصلي بـDownloadManager مع تقدم حقيقي وتثبيت من الملف */
+  if (typeof window !== "undefined" && window.AndroidUpdate && window.AndroidUpdate.download) {
+    try { window.AndroidUpdate.download(updateInfo.url); return; }
+    catch (e) { /* نكمل بالبديل تحت */ }
+  }
+  /* بديل: تنزيل بالـfetch مع نسبة حقيقية من حجم الملف */
+  if (typeof fetch === "undefined") { showUpdateError(); return; }
+  fetch(updateInfo.url).then(function (res) {
+    if (!res || !res.ok) throw new Error("download failed");
+    var total = parseInt(res.headers.get("content-length") || "0", 10);
+    if (!res.body || !res.body.getReader) return res.blob();
+    var reader = res.body.getReader(), chunks = [], loaded = 0;
+    function pump() {
+      return reader.read().then(function (r) {
+        if (r.done) return new Blob(chunks);
+        chunks.push(r.value);
+        loaded += r.value.length;
+        if (total > 0) showUpdateProgress(loaded * 100 / total);
+        return pump();
+      });
+    }
+    return pump();
+  }).then(function () {
+    showUpdateProgress(100);
+    showUpdateDone();
+  }).catch(function () { showUpdateError(); });
+}
+/* نداءات الجسر الأصلي في الأندرويد */
+if (typeof window !== "undefined") {
+  window.__nigmUpdateProgress = function (pct) { if (updateDownloading) showUpdateProgress(pct); };
+  window.__nigmUpdateDone = function () { showUpdateProgress(100); showUpdateDone(); };
+  window.__nigmUpdateError = function () { showUpdateError(); };
 }
 /* فحص تحديث عند الفتح — نسخة الأندرويد بس (file://)؛ نسخة الويب
    بتتحدث لوحدها. أي فشل (مفيش نت/الخدمة واقعة) بيعدي في صمت. */
-function checkForUpdate(fetchFn) {
-  if (updateCheckDone) return Promise.resolve(null);
+function checkForUpdate(fetchFn, opts) {
+  opts = opts || {};
+  if (updateCheckDone && !opts.force) return Promise.resolve(null);
   if (typeof location === "undefined" || location.protocol !== "file:") return Promise.resolve(null);
   var f = fetchFn || (typeof fetch !== "undefined" ? fetch : null);
   if (!f) return Promise.resolve(null);
   updateCheckDone = true;
-  var opts = { headers: { "Accept": "application/vnd.github+json" } };
+  var reqOpts = { headers: { "Accept": "application/vnd.github+json" } };
   var timer = null;
   if (typeof AbortController !== "undefined") {
     var ctl = new AbortController();
-    opts.signal = ctl.signal;
+    reqOpts.signal = ctl.signal;
     timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, UPDATE_CHECK.timeoutMs);
   }
-  return f(UPDATE_CHECK.apiUrl, opts).then(function (res) {
+  return f(UPDATE_CHECK.apiUrl, reqOpts).then(function (res) {
     if (timer) clearTimeout(timer);
-    if (!res || !res.ok) return null;
+    if (!res || !res.ok) { lastUpdateCheckStatus = "error"; return null; }
     return res.json();
   }).then(function (rel) {
-    if (!rel || !rel.tag_name) return null;
+    if (!rel || !rel.tag_name) { if (!lastUpdateCheckStatus) lastUpdateCheckStatus = "error"; return null; }
     var latest = String(rel.tag_name).replace(/^v/i, "");
-    if (!isNewerVersion(latest, APP_VERSION)) return null;
+    if (!isNewerVersion(latest, APP_VERSION)) { lastUpdateCheckStatus = "uptodate"; return null; }
     var dismissed = null;
     try { dismissed = localStorage.getItem(UPDATE_CHECK.dismissedKey); } catch (e) {}
-    if (dismissed === latest) return null;
+    if (dismissed === latest && !opts.ignoreDismissed) { lastUpdateCheckStatus = "newer"; return null; }
     var apk = (rel.assets || []).filter(function (a) {
       return a && /\.apk$/i.test(a.name || "") && a.browser_download_url;
     })[0];
     var url = apk ? apk.browser_download_url : rel.html_url;
-    if (!url) return null;
-    showUpdateBanner(latest, url);
+    if (!url) { lastUpdateCheckStatus = "error"; return null; }
+    lastUpdateCheckStatus = "newer";
+    showUpdateModal(latest, url);
     return { version: latest, url: url };
-  }).catch(function () { if (timer) clearTimeout(timer); return null; });
+  }).catch(function () {
+    if (timer) clearTimeout(timer);
+    lastUpdateCheckStatus = "error";
+    return null;
+  });
 }
 
 var NIGM_AI = {
@@ -3754,6 +3895,7 @@ if (typeof module !== "undefined" && module.exports) {
     plainTextFromHtml: plainTextFromHtml, wrapCanvasLines: wrapCanvasLines,
     buildAnswerImage: buildAnswerImage, shareAnswerImage: shareAnswerImage,
     formatArabicDate: formatArabicDate, addMonthsClamped: addMonthsClamped,
-    APP_VERSION: APP_VERSION, isNewerVersion: isNewerVersion, checkForUpdate: checkForUpdate };
+    APP_VERSION: APP_VERSION, isNewerVersion: isNewerVersion, checkForUpdate: checkForUpdate,
+    showUpdateModal: showUpdateModal, startUpdateDownload: startUpdateDownload };
 }
 })();
