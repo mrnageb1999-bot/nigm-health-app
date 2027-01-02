@@ -165,17 +165,43 @@ details.source .source-body{margin-top:6px;color:var(--muted);font-size:15.5px;w
 /* ---------- nigm FAB ---------- */
 #nigm-fab{
   position:fixed;left:16px;bottom:18px;z-index:40;border:0;background:transparent;padding:0;
-  display:flex;flex-direction:column;align-items:center;gap:2px;
-  filter:drop-shadow(0 8px 18px rgba(10,30,94,.4));
+  display:flex;flex-direction:column;align-items:center;gap:0;
+  -webkit-tap-highlight-color:transparent;
 }
-.fab-logo-wrap{position:relative;display:block;width:72px;height:72px}
-.fab-logo-wrap img{width:72px;height:72px;border-radius:50%;object-fit:cover;border:3px solid #fff}
+/* نجمة نجم: كرة دائرية ثلاثية الأبعاد طالعة من الشاشة، من غير مستطيل حواليها */
+.fab-logo-wrap{
+  position:relative;display:block;width:78px;height:78px;border-radius:50%;
+  background:radial-gradient(circle at 32% 26%,#2a4fa3 0%,var(--navy2) 45%,var(--navy) 78%,#061544 100%);
+  box-shadow:
+    0 16px 26px rgba(10,30,94,.42),
+    0 5px 10px rgba(10,30,94,.35),
+    inset 0 3px 7px rgba(255,255,255,.55),
+    inset 0 -10px 16px rgba(0,0,0,.45),
+    inset 5px 0 12px rgba(255,255,255,.14);
+  animation:fabFloat 3.2s var(--ease-inout,ease-in-out) infinite;
+}
+.fab-logo-wrap::before{ /* لمعة إضاءة على وش الكرة */
+  content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;z-index:2;
+  background:radial-gradient(ellipse 58% 38% at 34% 20%,rgba(255,255,255,.5),rgba(255,255,255,0) 68%);
+}
+.fab-logo-wrap img{
+  width:78px;height:78px;border-radius:50%;object-fit:cover;display:block;
+  border:3px solid rgba(255,255,255,.92);
+  box-shadow:inset 0 -8px 14px rgba(0,0,0,.35);
+}
+@keyframes fabFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 .online-dot{
-  position:absolute;bottom:3px;inset-inline-end:3px;width:19px;height:19px;border-radius:50%;
+  z-index:4;position:absolute;bottom:3px;inset-inline-end:3px;width:19px;height:19px;border-radius:50%;
   background:var(--green);border:3.5px solid #fff;
 }
 .online-dot.small{position:static;display:inline-block;width:11px;height:11px;border:2px solid #fff;vertical-align:middle}
-.fab-label{background:var(--navy);color:#fff;font-weight:800;border-radius:999px;padding:1px 16px;font-size:15px;line-height:1.6}
+.fab-label{
+  position:relative;z-index:3;margin-top:-11px;color:#fff;font-weight:800;border-radius:999px;
+  padding:1px 18px;font-size:15px;line-height:1.6;
+  background:linear-gradient(180deg,#1a3a8f,var(--navy) 55%,#061544);
+  border:1.5px solid rgba(227,181,5,.85);
+  box-shadow:0 7px 14px rgba(10,30,94,.4),inset 0 1.5px 2px rgba(255,255,255,.55),inset 0 -3px 5px rgba(0,0,0,.4);
+}
 
 /* ---------- chat ---------- */
 #chat{position:fixed;inset:0;z-index:50;background:var(--cream);display:flex;flex-direction:column}
@@ -326,12 +352,9 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
 .verdict{animation:donePop .45s var(--ease-spring) both}
 
 /* ---------- زرار نجم العائم: زجاج سائل + نبض (Liquid Glass) ---------- */
-#nigm-fab{
-  padding:8px 10px 9px;border-radius:34px;
-  background:rgba(255,255,255,.5);
-  -webkit-backdrop-filter:blur(12px) saturate(1.5);backdrop-filter:blur(12px) saturate(1.5);
-  border:1.5px solid rgba(255,255,255,.75);
-  box-shadow:0 12px 30px rgba(10,30,94,.28),inset 0 1px 0 rgba(255,255,255,.85);
+#nigm-fab{ /* من غير مستطيل/كارت زجاجي — النجمة نفسها هي الزرار */
+  padding:0;border-radius:50%;background:transparent;border:0;box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
   transition:transform .2s var(--ease-spring);
 }
 #nigm-fab:active{transform:scale(.92)}

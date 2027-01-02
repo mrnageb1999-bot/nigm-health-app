@@ -1,8 +1,8 @@
 /* المثقف الصحي — Service Worker: تشغيل أوفلاين بعد أول فتح */
-const CACHE = "nigm-health-v46";
+const CACHE = "nigm-health-v48";
 /* صوت إجابات نجم (شاكر): بيتحمل عند الطلب من Cloudflare Pages وبيتخزن هنا بعد أول سماع */
 const AUDIO_CACHE = "nigm-answer-audio-v1";
-const AUDIO_PREFIX = "https://nigm-audio.pages.dev/audio/";
+const AUDIO_PREFIX = "https://nigm-audio.pages.dev/"; /* إجابات نجم audio/ والمقالات articles/ */
 const ASSETS = [
   ".",
   "index.html",
@@ -20,12 +20,6 @@ const ASSETS = [
   "assets/apple-touch-icon.png",
   "assets/voice/greeting.mp3",
   "assets/voice/waiting.mp3",
-  "assets/voice/articles/antibiotic.mp3",
-  "assets/voice/articles/premarital.mp3",
-  "assets/voice/articles/breastfeeding.mp3",
-  "assets/voice/articles/sugar-pressure.mp3",
-  "assets/voice/articles/vaccines.mp3",
-  "assets/voice/articles/energy-drinks.mp3"
 ];
 
 self.addEventListener("install", (e) => {

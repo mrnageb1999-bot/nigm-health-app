@@ -2732,18 +2732,20 @@ function playVoiceClip(src, button, fallbackText) {
   if (played && played.catch) played.catch(fail);
   return true;
 }
-/* مقالات التوعية بصوت الشاب المصري الطبيعي (شاكر، نفس صوت تحية نجم):
-   ملف mp3 لكل مقال في assets/voice/articles/ بيشتغل أوفلاين في الـAPK
-   والويب، ولو الملف مش متاح المقال بيتقال بصوت الجهاز. */
+/* مقالات التوعية بصوت محمود نفسه (تسجيلاته الشخصية):
+   ملف mp3 لكل مقال على Cloudflare Pages (nigm-audio/articles/)، بيتحمل
+   أونلاين أول مرة وبيتخزن على الجهاز بعد كده، عشان حجم التطبيق يفضل
+   صغير. لو النت مقفول والملف مش متخزن، المقال بيتقال بصوت الجهاز. */
+var ARTICLE_AUDIO_BASE = "https://nigm-audio.pages.dev/articles/";
 function articleAudioUrl(article) {
-  return article && article.id ? "assets/voice/articles/" + article.id + ".mp3" : null;
+  return article && article.id ? ARTICLE_AUDIO_BASE + article.id + ".mp3" : null;
 }
 function playArticleAudio(article, button) {
   if (!article) return false;
   var spokenText = article.title + ". " + (article.body || []).join(" ");
   var url = articleAudioUrl(article);
   if (!url) return speakText(spokenText, button);
-  return playVoiceClip(url, button, spokenText);
+  return playCachedAudio(url, spokenText, button);
 }
 /* إجابات نجم بصوت شاكر (ar-EG-ShakirNeural): ملف mp3 لكل إجابة معتمدة،
    بيتحمل أونلاين عند الطلب من Cloudflare Pages وبيتخزن في كاش المتصفح
@@ -2804,7 +2806,9 @@ function answerAudioUrl(question) {
   return ANSWER_AUDIO.baseUrl + sha256Hex(question).slice(0, 16) + ".mp3";
 }
 function playAnswerAudio(question, spokenText, button) {
-  var url = answerAudioUrl(question);
+  return playCachedAudio(answerAudioUrl(question), spokenText, button);
+}
+function playCachedAudio(url, spokenText, button) {
   if (!url || typeof Audio === "undefined") return speakText(spokenText, button);
   if (button && currentSpeechButton === button) { stopSpeaking(); return false; }
   stopSpeaking();
