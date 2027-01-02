@@ -197,6 +197,19 @@ details.source .source-body{margin-top:6px;color:var(--muted);font-size:15.5px;w
 .msg details.msg-source{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
 .msg details.msg-source summary{cursor:pointer;font-weight:800;color:var(--gold)}
 .msg .chip{margin:3px 2px}
+/* اختيارات «قصدك كذا ولا كذا؟» + «مش دي»: أزرار بعرض الرسالة، لمس سهل */
+.choice-actions{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.choice-btn{
+  width:100%;text-align:right;background:#fff;border:1.5px solid var(--blue);color:var(--blue);
+  border-radius:14px;padding:11px 14px;font-weight:700;font-size:16px;line-height:1.6;cursor:pointer;
+  font-family:inherit;transition:transform .16s var(--ease-out),background-color .25s ease,color .25s ease,opacity .25s ease;
+}
+.choice-btn:active{transform:scale(.98)}
+.choice-btn:disabled{opacity:.55;cursor:default}
+.choice-btn.selected{background:var(--blue);color:#fff;opacity:1}
+.choice-btn.not-this{border-color:var(--gold2);color:var(--gold);text-align:center}
+.choice-btn.not-this.selected{background:var(--gold2);color:var(--navy)}
+.waiting-note{font-weight:700;color:var(--navy)}
 .msg .verdict-line{font-weight:800;color:var(--red)}
 .msg .recorded-note{color:var(--muted);font-size:14.5px}
 .typing{color:var(--muted);font-weight:700}
@@ -471,3 +484,85 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
   #chat-mic,#chat-send{flex-basis:44px;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px}
   #chat-input{height:44px}
 }
+
+/* ---------- رسالة اليوم + أدوات (تطعيمات وحاسبات) ---------- */
+.daily-card{
+  background:linear-gradient(160deg,#0a1e5e,#0d2a7a);color:#fff;border-radius:var(--radius);
+  padding:18px;margin-top:16px;box-shadow:0 8px 24px rgba(10,30,94,.25);
+  border:2px solid var(--gold2);
+}
+.daily-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.daily-badge{background:var(--gold2);color:var(--navy);font-weight:800;border-radius:999px;padding:2px 16px;font-size:15px}
+.daily-campaign{color:#f3d27a;font-weight:700;font-size:14.5px}
+.daily-axis{color:#bcd2f5;font-weight:700;margin-top:10px;font-size:15px}
+.daily-card p{font-size:18.5px;line-height:1.85;margin:8px 0 4px}
+.daily-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.daily-actions .copy-btn{margin-top:0;background:var(--gold2);color:var(--navy)}
+.daily-actions .daily-copy{background:rgba(255,255,255,.14);color:#fff;border:1.5px solid rgba(255,255,255,.55)}
+.tile.vaccines .tile-num{background:#128a43}
+.tile.calculators .tile-num{background:var(--blue)}
+.tile.vaccines{
+  background:linear-gradient(var(--card),var(--card)) padding-box,
+    linear-gradient(120deg,#128a43,var(--gold2),var(--blue),#128a43) border-box;
+  background-size:auto,280% 280%;
+}
+.tile.calculators{
+  background:linear-gradient(var(--card),var(--card)) padding-box,
+    linear-gradient(120deg,var(--blue),var(--gold2),var(--red),var(--blue)) border-box;
+  background-size:auto,280% 280%;
+}
+.vax-alert{
+  display:block;width:100%;text-align:right;border-radius:var(--radius);padding:14px 18px;
+  margin-top:14px;font-size:16.5px;line-height:1.7;cursor:pointer;
+  background:#fdf3d7;border:2px solid var(--gold2);color:var(--ink);
+}
+.vax-alert.overdue{background:#fde8e8;border-color:var(--red)}
+.vax-alert.in-card{cursor:default;margin:12px 0}
+.tool-card h3{font-size:21px}
+.field-label{display:block;font-weight:800;color:var(--navy);margin:14px 0 6px}
+.tool-card input{
+  width:100%;padding:13px 16px;font-size:17px;border:2px solid var(--line);
+  border-radius:14px;background:#fff;color:var(--ink);outline:none;font-family:inherit;
+}
+.tool-card input:focus{border-color:var(--blue);box-shadow:0 0 0 4px rgba(11,99,184,.16)}
+.tool-submit{width:100%;margin-top:18px;padding:13px 22px;font-size:17px}
+.tool-note{color:var(--red);font-weight:700;margin-top:10px;min-height:0}
+.tool-result{
+  margin-top:16px;background:#eef4fc;border:1.5px solid #c9dcf5;border-radius:14px;
+  padding:14px 16px;font-size:17px;line-height:1.8;
+}
+.tool-result:empty{display:none}
+.tool-disclaimer{color:var(--muted);font-size:15px;margin-top:16px}
+.child-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.delete-child{
+  flex:0 0 auto;background:#fff;border:1.5px solid var(--red);color:var(--red);
+  border-radius:999px;padding:5px 18px;font-weight:700;
+}
+.next-vax{
+  background:#e4f6ea;border:1.5px solid #9fd8b4;border-radius:14px;
+  padding:14px 16px;margin:12px 0;font-size:17px;line-height:1.8;
+}
+.vax-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
+.vax-item{
+  display:flex;justify-content:space-between;gap:12px;align-items:flex-start;
+  border:1.5px solid var(--line);border-radius:14px;padding:12px 16px;background:var(--cream);
+}
+.vax-item.soon{border-color:var(--gold2);background:#fdf3d7}
+.vax-item.overdue{opacity:.78}
+.vax-item .badge{flex:0 0 auto;margin-top:4px}
+.action-btn.share-btn{min-width:64px}
+
+/* أيقونة بحث القسم */
+.section-head-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.section-head-row .page-title{margin:4px 0 8px}
+.search-toggle-btn{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;background:#fff;color:var(--blue);border:2px solid var(--blue);border-radius:999px;padding:9px 16px;font-weight:800;font-size:15px;cursor:pointer}
+.search-toggle-btn svg{width:20px;height:20px;fill:currentColor}
+.search-toggle-btn:active{transform:scale(.96)}
+.section-search-box[hidden]{display:none}
+.section-search-box input{padding-left:58px}
+.search-mic-btn{position:absolute;top:7px;left:7px;width:42px;height:42px;border-radius:50%;border:1.5px solid var(--blue);background:#fff;color:var(--blue);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.search-mic-btn svg{width:21px;height:21px;fill:currentColor}
+.search-mic-btn.listening{background:var(--red);border-color:var(--red);color:#fff;animation:micPulse 1.15s ease-in-out infinite}
+.search-voice-status{margin:8px 4px 0;color:var(--muted);font-size:14px;min-height:0}
+.search-voice-status:empty{display:none}
+.search-voice-status.listening{color:var(--red);font-weight:800}

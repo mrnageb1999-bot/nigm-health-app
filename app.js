@@ -742,6 +742,97 @@ function approvedMatch(q) {
   return best;
 }
 
+/* ================= ثقة المطابقة واختيارات «قصدك كذا ولا كذا؟» =================
+   فكرة محمود: لو نجم مش متأكد ما يجاوبش على طول. مطابقة قوية
+   وواضحة = رد مباشر. مطابقة متوسطة وفيه إجابة أو اتنين قريبين =
+   يعرضهم اختيارات مع «مش دي»، و«مش دي» تروح للذكاء الاصطناعي
+   المقيد بالموثق. مفيش قريب خالص = ذكاء اصطناعي مباشرة. */
+/* أقرب مرشح لموضوع مختلف عن الأفضل (تداخل جذوع السؤال أقل من النص):
+   إجابتين لنفس الموضوع تعادلهم ما يمنعش الرد المباشر */
+function differentTopicCand(cands, best) {
+  for (var i = 0; i < cands.length; i++) {
+    var c = cands[i];
+    if (c === best) continue;
+    var inter = 0, bestKeys = Object.keys(best.qStems), candKeys = Object.keys(c.qStems);
+    candKeys.forEach(function (k) { if (best.qStems[k]) inter++; });
+    /* تشابه جاكارد: نفس الموضوع لو أغلب جذوع السؤالين واحدة.
+       كلمة مشتركة واحدة مش نفس الموضوع (ملاريا: حماية/علاج/وجودها) */
+    var jaccard = inter / Math.max(1, bestKeys.length + candKeys.length - inter);
+    if (jaccard < 0.5) return c;
+  }
+  return null;
+}
+/* عتبات الثقة العالية (رد مباشر من غير اختيارات):
+   - صيغة السؤال المعتمد حرفيًا، أو
+   - كلمتين مميزتين على الأقل متطابقين بنسبة 60%+ وفارق 0.9+ عن
+     أقرب موضوع مختلف، أو كل الكلمات متطابقة ودرجة 10.8+ (اسم موضوع
+     عام زي جدري القرود، الأقرب ليه من نفس الموضوع)، أو
+   - كل الكلمات المميزة متطابقة ودرجة 5+ وفارق 1.2+ (سخونية/صداع)، أو
+   - مطابقة قوية أصلًا بدرجة 9+ وفارق 1.5+ (أسئلة الحكاية الطويلة) */
+function approvedConfident(best, cands) {
+  if (!best) return false;
+  if (best.exact) return true;
+  var second = differentTopicCand(cands || [], best);
+  var margin = second ? best.score - second.score : 99;
+  if (best.matched >= 2 && best.ratio >= 0.6 && margin >= 0.9) return true;
+  if (best.matched >= 2 && best.ratio === 1 && best.score >= 10.8) return true;
+  if (best.ratio === 1 && best.score >= 5 && margin >= 1.2) return true;
+  if (best.strong && best.score >= 9 && margin >= 1.5) return true;
+  return false;
+}
+/* مرشحين الاختيارات: درجة 3.2+، ولازم يطابقوا أندر كلمة مميزة في
+   السؤال (اللي بتحدد الموضوع فعلًا) عشان «وجع في بطني» ما يعرضش
+   وجع الصدر لمجرد كلمة وجع، و«صباعي منمل» ما يعرضش النقرس.
+   الاختيار التاني بيظهر بس لو قريب من الأول (55%+ من درجته أو
+   فارق 3.5 أو أقل)، وإلا اختيار واحد + «مش دي» */
+function approvedChoiceCandidates(q, cands) {
+  var ct = contentTokens(q);
+  if (!ct.distinctive.length || !cands || !cands.length) return [];
+  /* أندر كلمة مميزة متطابقة فعلًا مع مرشح واحد على الأقل: كلمة
+     عامية مش في المحتوى (قافش/واجعاني) وزنها التقريبي عالي لكنها
+     مش هتطابق حد، فما تخليهاش تحجب المرشحين الحقيقيين */
+  var rarest = null, rarestW = -1;
+  ct.distinctive.forEach(function (t) {
+    var tw = tokenWeight(t);
+    if (tw.w <= rarestW) return;
+    var matchedSome = cands.some(function (c) {
+      return matchLevel(t, tokensOf(c.item.question + " " + (c.item.keywords || ""))) >= 1;
+    });
+    if (matchedSome) { rarestW = tw.w; rarest = t; }
+  });
+  if (!rarest) return [];
+  var pool = cands.filter(function (c) {
+    if (c.score < 3.2 || c.matched < 1 || c.ratio < 0.34) return false;
+    var words = tokensOf(c.item.question + " " + (c.item.keywords || ""));
+    return matchLevel(rarest, words) >= 1;
+  });
+  var picks = [];
+  pool.forEach(function (c) {
+    if (picks.length >= 2) return;
+    if (picks.length === 1 &&
+        !(c.score >= picks[0].score * 0.55 || picks[0].score - c.score <= 3.5)) return;
+    var sameTopic = picks.some(function (p) {
+      var inter = 0, pKeys = Object.keys(p.qStems), cKeys = Object.keys(c.qStems);
+      cKeys.forEach(function (k) { if (p.qStems[k]) inter++; });
+      return inter / Math.max(1, pKeys.length + cKeys.length - inter) >= 0.5;
+    });
+    if (!sameTopic) picks.push(c);
+  });
+  return picks;
+}
+function choiceReply(q, choices) {
+  var labels = choices.map(function (c) { return "«" + esc(c.label) + "»"; });
+  return { kind: "choice", question: q, choices: choices,
+    html: "<p>قصدك " + labels.join(" ولا ") + "؟</p>" +
+      "<p>اختار الأقرب لسؤالك، ولو ولا واحد فيهم دوس «مش دي» وأدوّر لك على الإجابة الموثقة.</p>" };
+}
+function approvedChoiceReply(q, picks) {
+  return choiceReply(q, picks.map(function (c) {
+    return { label: String(c.item.question).replace(/[؟?]+\s*$/, ""),
+             html: approvedReplyHtml(c.item), voiceQuestion: c.item.question };
+  }));
+}
+
 /* ================= حملة 365 ================= */
 var CAMP = D.campaign;
 var CAMP_MESSAGES = [];
@@ -1084,6 +1175,18 @@ function saveUnknownQuestion(q) {
   } catch (e) { /* الحفظ المحلي اختياري */ }
   flushUnknownQuestions();
 }
+/* رد «صحي مجهول»: تسجيل السؤال للمراجعة + الخطوط الساخنة.
+   بيتبني وقت الحاجة بس (مش وقت عرض الاختيارات) عشان سؤال اتجاوب
+   من اختيار ما يتسجلش كمجهول */
+function unknownHealthReply(q, suggHtml) {
+  saveUnknownQuestion(q);
+  var note = NIGM_SYNC.unknownEndpoint
+    ? "سؤالك اتسجل وهيتبعت للمراجعة عشان نضيف إجابته الموثقة، من غير أي بيانات شخصية."
+    : "سؤالك اتحفظ على جهازك بس، من غير ما يتبعت لأي مكان.";
+  return { kind: "unknown-health",
+    html: TPL.unknownHealthHtml.replace("{suggestionsHtml}", suggHtml || "") +
+      '<p class="recorded-note">' + note + "</p>" };
+}
 /* ================= الرد الهجين عبر وسيط الذكاء الاصطناعي =================
    بيشتغل بس لما الرد المحلي «صحي مجهول»: السؤال بيتبعت مع أقرب
    إجابات موثقة، والوسيط بيصيغ الرد منها بس. أي فشل (أوفلاين،
@@ -1234,17 +1337,11 @@ function nigmReply(q) {
     return { kind: "greeting", html: TPL.greetingHtml };
   /* 2ب) خارج الصحة صراحة */
   if (isOffTopicIntent(q, true)) return { kind: "refused", html: TPL.refusedHtml };
-  if (unknownDiseaseName(q)) {
-    saveUnknownQuestion(q);
-    var note0 = NIGM_SYNC.unknownEndpoint
-      ? "سؤالك اتسجل وهيتبعت للمراجعة عشان نضيف إجابته الموثقة، من غير أي بيانات شخصية."
-      : "سؤالك اتحفظ على جهازك بس، من غير ما يتبعت لأي مكان.";
-    return { kind: "unknown-health", html: TPL.unknownHealthHtml.replace("{suggestionsHtml}", "") +
-      '<p class="recorded-note">' + note0 + "</p>" };
-  }
+  if (unknownDiseaseName(q)) return unknownHealthReply(q, "");
   var vax = vaccineAgeReply(q);
   if (vax) return vax;
   var approved = approvedMatch(q);
+  var approvedCands = LAST_APPROVED_CANDS.slice();
   /* 3) يوم عالمي بعلامة صريحة */
   var worldExplicit = /(يوم عالمي|اليوم العالمي|اسبوع عالمي|الاسبوع العالمي|يوم دولي|اليوم الدولي|شهر التوعيه|امتي اليوم|امتي الاسبوع|تاريخ اليوم|معاد اليوم|يوم ايه|اسبوع ايه)/.test(nq);
   var worldRanked = ranked(D.worldDays, worldDayScoreDetail, q, 0);
@@ -1259,9 +1356,10 @@ function nigmReply(q) {
   /* 4) حملة 365 */
   var camp = campaignReply(q);
   if (camp) return camp;
-  /* إجابة معتمدة قوية، أو كل كلمات السؤال المميزة متطابقة معاها
-     («عندي سخونية»)، تتقدم على اليوم العالمي غير الصريح والثابت */
-  if (approved && (approved.strong || approved.ratio === 1))
+  /* إجابة معتمدة واثقة (عتبات approvedConfident) تتقدم على اليوم
+     العالمي غير الصريح والثابت وتتجاوب على طول. المتوسطة ما
+     تتجاوبش على طول: بتتعرض اختيارات تحت */
+  if (approved && approvedConfident(approved, approvedCands))
     return { kind: "approved", html: approvedReplyHtml(approved.item),
       voiceQuestion: approved.item.question };
   /* 5) يوم عالمي من غير علامة */
@@ -1270,6 +1368,14 @@ function nigmReply(q) {
   /* 6) قسم رئيسي */
   var main = mainTopicReply(q);
   if (main) return main;
+  /* 6ب) مطابقة متوسطة: إجابة معتمدة مش واثقة، أو مرشح قريب بدرجة
+     4.2+ من غير ما يعدّي عتبة القبول أصلًا (ضهري قافش/عيني واجعاني).
+     ما نجاوبش على طول: نعرض اختيار أو اتنين + «مش دي» اللي تروح
+     للذكاء الاصطناعي. مفيش مرشح قريب = مجهول تمامًا تحت */
+  var choicePicks = approvedChoiceCandidates(q, approvedCands);
+  if (choicePicks.length && (approved || choicePicks[0].score >= 4.2 ||
+      (choicePicks.length >= 2 && choicePicks[0].score >= 4.0)))
+    return approvedChoiceReply(q, choicePicks);
   /* 7) موضوع أو شائعة حسب صيغة السؤال */
   var topicsRanked = ranked(D.topics, topicScoreDetail, q, 7);
   /* سؤال سخونة/حرارة عام ما يروحش لموضوع حصبة/طفح إلا لو السؤال
@@ -1287,31 +1393,33 @@ function nigmReply(q) {
     return { kind: "rumor", html: rumorReplyHtml(topRumor.item) };
   if (topTopic && (infoIntent || !topRumor || topTopic.score >= topRumor.score)) {
     var second = topicsRanked[1];
-    if (second && topTopic.score - second.score <= 2 && !infoIntent) {
-      var near = topicsRanked.filter(function (r) { return topTopic.score - r.score <= 6; }).slice(0, 4);
-      var titles = [];
-      near.forEach(function (r) { if (titles.indexOf(r.item.title) === -1) titles.push(r.item.title); });
-      if (titles.length > 1)
-        return { kind: "ambiguous", html:
-          "<p>سؤالك ممكن يقصد أكتر من موضوع موثق عندي، ومش عايز أجاوبك عن حاجة غير اللي تقصدها. اختار الأقرب لسؤالك:</p>" +
-          chipsHtml(titles) +
-          "<p>أو اكتب سؤالك بكلمة مميزة أكتر، زي اسم المرض أو الموضوع بالظبط.</p>" };
+    /* موضوعين قريبين من بعض (فارق درجتين أو أقل) ومفيش واحد واثق
+       بدرجة عالية: اختيارات + «مش دي» بدل ما نجاوب عن موضوع غلط */
+    if (second && topTopic.score - second.score <= 2 && topTopic.score < 18) {
+      var near = [], seenTitles = {};
+      topicsRanked.forEach(function (r) {
+        if (near.length >= 2 || topTopic.score - r.score > 2) return;
+        if (seenTitles[r.item.title]) return;
+        seenTitles[r.item.title] = 1; near.push(r);
+      });
+      if (near.length > 1)
+        return choiceReply(q, near.map(function (r) {
+          return { label: r.item.title, html: topicReplyHtml(r.item), voiceQuestion: null };
+        }));
     }
     return { kind: "topic", html: topicReplyHtml(topTopic.item) };
   }
   if (topRumor) return { kind: "rumor", html: rumorReplyHtml(topRumor.item) };
   if (topTopic) return { kind: "topic", html: topicReplyHtml(topTopic.item) };
-  /* أي إجابة معتمدة تكفي لو الثابت معندوش رد */
-  if (approved) return { kind: "approved", html: approvedReplyHtml(approved.item),
-    voiceQuestion: approved.item.question };
+  /* إجابة معتمدة متوسطة من غير اختيارات صالحة ما تتجاوبش على طول:
+     بتقع على مسار الصحي المجهول (ذكاء اصطناعي مقيد بالموثق) تحت */
   /* 10) بلا كلمات مميزة، إلا لو إشارة صحية قوية (تعبان أوي) */
   if (!ct.distinctive.length && !hasStrongHealthSignal(q))
     return { kind: "unclear", html: TPL.unclearHtml };
   /* 11) صحي مجهول: من غير تخمين، حفظ محلي، توجيه للخطوط.
      الشك الصحي يتعامل كسؤال صحي ويروح لمسار الذكاء الاصطناعي
      والتسجيل للمراجعة، والرفض بس لبرّه الصحة بوضوح. */
-  if (!isOffTopicIntent(q) && (isHealthRelated(q) || hasHealthDoubt(q))) {
-    saveUnknownQuestion(q);
+  if (!isOffTopicIntent(q) && (approved || isHealthRelated(q) || hasHealthDoubt(q))) {
     var nearTopics = ranked(D.topics, topicScoreDetail, q, 1).slice(0, 3);
     var sugg = "";
     if (nearTopics.length) {
@@ -1319,11 +1427,7 @@ function nigmReply(q) {
       nearTopics.forEach(function (r) { if (tt.indexOf(r.item.title) === -1) tt.push(r.item.title); });
       sugg = "<p>أقرب موضوعات موثقة عندي لسؤالك، دوس على أي واحد وأشرحه لك:</p>" + chipsHtml(tt);
     }
-    var note = NIGM_SYNC.unknownEndpoint
-      ? "سؤالك اتسجل وهيتبعت للمراجعة عشان نضيف إجابته الموثقة، من غير أي بيانات شخصية."
-      : "سؤالك اتحفظ على جهازك بس، من غير ما يتبعت لأي مكان.";
-    return { kind: "unknown-health", html: TPL.unknownHealthHtml.replace("{suggestionsHtml}", sugg) +
-      '<p class="recorded-note">' + note + "</p>" };
+    return unknownHealthReply(q, sugg);
   }
   /* 12) برّه الصحة */
   return { kind: "refused", html: TPL.refusedHtml };
@@ -1403,11 +1507,328 @@ var PHONE_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" str
 function backHomeBtn() {
   return '<button type="button" class="back-home" data-nav="home" aria-label="رجوع للصفحة الرئيسية">→ رجوع للصفحة الرئيسية</button>';
 }
+
+/* ================= خدمات إضافية: تطعيمات، رسالة يومية، حاسبات ================= */
+var AR_MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+var AR_WEEKDAYS = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
+function parseISODate(s) {
+  var m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  var d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return (d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3]) ? d : null;
+}
+function isoDate(d) {
+  function p(n) { return (n < 10 ? "0" : "") + n; }
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+function dateOnly(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function addDays(d, n) { var x = dateOnly(d); x.setDate(x.getDate() + n); return x; }
+function addMonthsClamped(d, months) {
+  var day = d.getDate();
+  var x = new Date(d.getFullYear(), d.getMonth() + months, 1);
+  var last = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate();
+  x.setDate(Math.min(day, last));
+  return x;
+}
+function diffDays(a, b) { return Math.round((dateOnly(a) - dateOnly(b)) / 86400000); }
+function formatArabicDate(d) {
+  return AR_WEEKDAYS[d.getDay()] + " " + d.getDate() + " " + AR_MONTHS[d.getMonth()] + " " + d.getFullYear();
+}
+var VACCINE_SCHEDULE = [
+  { months: 0, label: "عند الولادة", details: "التهاب الكبدي ب خلال أول 24 ساعة + الدرن (BCG) + جرعة صفرية شلل أطفال بالفم" },
+  { months: 2, label: "شهرين", details: "الخماسي + شلل أطفال بالفم + شلل أطفال بالحقن (سولك)" },
+  { months: 4, label: "4 شهور", details: "الخماسي + شلل أطفال بالفم + شلل أطفال بالحقن (سولك)" },
+  { months: 6, label: "6 شهور", details: "الخماسي + شلل أطفال بالفم + شلل أطفال بالحقن (سولك)" },
+  { months: 9, label: "9 شهور", details: "نقط شلل أطفال بالفم بس، من غير حقن" },
+  { months: 12, label: "12 شهر (سنة)", details: "شلل أطفال بالفم + الحصبة والحصبة الألمانية والنكاف (MMR)" },
+  { months: 18, label: "18 شهر (سنة ونص)", details: "جرعات منشطة: شلل أطفال + MMR + الثلاثي البكتيري (DPT)" }
+];
+function vaccinationSchedule(birthISO, todayInput) {
+  var birth = parseISODate(birthISO);
+  if (!birth) return null;
+  var today = todayInput ? dateOnly(todayInput) : dateOnly(new Date());
+  return VACCINE_SCHEDULE.map(function (v) {
+    var date = addMonthsClamped(birth, v.months);
+    var days = diffDays(date, today);
+    return { months: v.months, label: v.label, details: v.details,
+      date: date, dateISO: isoDate(date), daysFromToday: days,
+      status: days < 0 ? "overdue" : (days <= 7 ? "soon" : "upcoming") };
+  });
+}
+function nextVaccination(birthISO, todayInput) {
+  var list = vaccinationSchedule(birthISO, todayInput);
+  if (!list) return null;
+  for (var i = 0; i < list.length; i++)
+    if (list[i].daysFromToday >= 0) return list[i];
+  return null;
+}
+function latestOverdueVaccination(birthISO, todayInput) {
+  var list = vaccinationSchedule(birthISO, todayInput), found = null;
+  if (!list) return null;
+  list.forEach(function (v) { if (v.daysFromToday < 0) found = v; });
+  return found;
+}
+var CHILDREN_KEY = "mithaqaf_children_v1";
+function readChildren() {
+  try {
+    var arr = JSON.parse(localStorage.getItem(CHILDREN_KEY) || "[]");
+    return Array.isArray(arr) ? arr.filter(function (c) { return c && parseISODate(c.birth); }) : [];
+  } catch (e) { return []; }
+}
+function saveChildren(arr) {
+  try { localStorage.setItem(CHILDREN_KEY, JSON.stringify(arr)); return true; }
+  catch (e) { return false; }
+}
+function childAgeLabel(birthISO, todayInput) {
+  var birth = parseISODate(birthISO), today = todayInput ? dateOnly(todayInput) : dateOnly(new Date());
+  if (!birth || birth > today) return "";
+  var months = (today.getFullYear() - birth.getFullYear()) * 12 + today.getMonth() - birth.getMonth();
+  if (today.getDate() < birth.getDate()) months--;
+  if (months < 1) {
+    var days = diffDays(today, birth);
+    return days === 0 ? "مولود النهاردة" : "عمره " + days + (days === 1 ? " يوم" : " أيام");
+  }
+  if (months < 12) return "عمره " + months + (months === 2 ? " شهرين" : " شهور");
+  var years = Math.floor(months / 12), rest = months % 12;
+  return "عمره " + years + (years === 1 ? " سنة" : years === 2 ? " سنتين" : " سنين") +
+    (rest ? " و" + rest + (rest === 2 ? " شهرين" : " شهور") : "");
+}
+function vaccinationAlert(child, todayInput) {
+  var next = nextVaccination(child.birth, todayInput);
+  var overdue = latestOverdueVaccination(child.birth, todayInput);
+  var name = child.name ? "«" + child.name + "»" : "طفلك";
+  if (next && next.daysFromToday <= 7) {
+    return { kind: "soon", text: "تطعيم " + name + " (" + next.label + ") " +
+      (next.daysFromToday === 0 ? "معاده النهاردة" : next.daysFromToday === 1 ? "معاده بكرة" :
+       "بعد " + next.daysFromToday + " أيام") + " — " + formatArabicDate(next.date) + "." };
+  }
+  if (overdue && overdue.daysFromToday >= -30) {
+    return { kind: "overdue", text: "معاد تطعيم " + name + " (" + overdue.label + ") فات من " +
+      Math.abs(overdue.daysFromToday) + (Math.abs(overdue.daysFromToday) === 1 ? " يوم" : " أيام") +
+      " — لو لسه ما أخدهوش، روح الوحدة الصحية بالبطاقة الصحية." };
+  }
+  return null;
+}
+/* رسالة اليوم: لو الحملة عندها رسالة بتاريخ النهاردة بالظبط ناخدها،
+   ولو لا (جمعة أو ربع من غير تواريخ يومية) نلف على الـ306 رسالة
+   برقم اليوم، مع تجنب تكرار رسالة امبارح أو بكرة المؤرخة. */
+function dailyCampaignMessage(dateInput) {
+  if (!CAMP_MESSAGES.length) return null;
+  var today = dateInput ? dateOnly(dateInput) : dateOnly(new Date());
+  var todayISO = isoDate(today);
+  var exact = null;
+  CAMP_MESSAGES.forEach(function (m) { if (m.isoDate === todayISO) exact = m; });
+  if (exact) return exact;
+  var epochDay = Math.floor(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 86400000);
+  var idx = ((epochDay % CAMP_MESSAGES.length) + CAMP_MESSAGES.length) % CAMP_MESSAGES.length;
+  var neighbours = [isoDate(addDays(today, -1)), isoDate(addDays(today, 1))];
+  var guard = 0;
+  while (guard++ < CAMP_MESSAGES.length &&
+         neighbours.indexOf(CAMP_MESSAGES[idx].isoDate || "") !== -1)
+    idx = (idx + 1) % CAMP_MESSAGES.length;
+  return CAMP_MESSAGES[idx];
+}
+function dailyMessageHtml() {
+  var m = dailyCampaignMessage(new Date());
+  if (!m) return "";
+  return '<section class="daily-card" aria-label="رسالة صحية اليوم">' +
+    '<div class="daily-head"><span class="daily-badge">رسالة صحية اليوم</span>' +
+    '<span class="daily-campaign">حملة 365 يوم سلامة</span></div>' +
+    (m.axis ? '<div class="daily-axis">' + esc(m.axis) + "</div>" : "") +
+    "<p>" + nl2br(m.message) + "</p>" +
+    '<div class="daily-actions">' +
+    '<button type="button" class="copy-btn daily-share">شارك الرسالة</button>' +
+    '<button type="button" class="copy-btn daily-copy">انسخ الرسالة</button>' +
+    "</div></section>";
+}
+function bindDailyMessage() {
+  var m = dailyCampaignMessage(new Date());
+  if (!m) return;
+  var text = m.copyText || ("رسالة صحية اليوم — حملة 365 يوم سلامة\n\n" + m.message);
+  var copyBtn = document.querySelector(".daily-copy");
+  if (copyBtn) copyBtn.addEventListener("click", function () { copyText(text, copyBtn, "اتنسخت الرسالة"); });
+  var shareBtn = document.querySelector(".daily-share");
+  if (shareBtn) shareBtn.addEventListener("click", function () {
+    if (navigator.share) {
+      navigator.share({ title: "رسالة صحية اليوم — المثقف الصحي", text: text })
+        .catch(function () {});
+    } else copyText(text, shareBtn, "اتنسخت الرسالة، الصقها في أي مكان");
+  });
+}
+function homeVaccinationAlertsHtml() {
+  var alerts = readChildren().map(function (c) { return vaccinationAlert(c, new Date()); })
+    .filter(Boolean);
+  if (!alerts.length) return "";
+  return alerts.map(function (a) {
+    return '<button type="button" class="vax-alert ' + a.kind + '" data-nav="vaccines">' +
+      "<strong>تنبيه تطعيمات:</strong> " + esc(a.text) + "</button>";
+  }).join("");
+}
+function calculateBMI(weightKg, heightCm) {
+  weightKg = Number(weightKg); heightCm = Number(heightCm);
+  if (!(weightKg >= 20 && weightKg <= 400) || !(heightCm >= 80 && heightCm <= 250)) return null;
+  var bmi = weightKg / Math.pow(heightCm / 100, 2);
+  var label, advice;
+  if (bmi < 18.5) { label = "نحافة"; advice = "وزنك أقل من الطبيعي، ولو النزول مش مقصود أو مستمر الأفضل تراجع دكتور."; }
+  else if (bmi < 25) { label = "وزن طبيعي"; advice = "حافظ على أكلك المتوازن وحركتك اليومية."; }
+  else if (bmi < 30) { label = "زيادة وزن"; advice = "تقليل السكريات والمشروبات الغازية وزيادة المشي بيفرقوا كتير."; }
+  else if (bmi < 35) { label = "سمنة درجة أولى"; advice = "الأفضل خطة نزول وزن تدريجية مع دكتور أو أخصائي تغذية."; }
+  else if (bmi < 40) { label = "سمنة درجة تانية"; advice = "راجع دكتور عشان خطة آمنة ومتابعة للضغط والسكر."; }
+  else { label = "سمنة مفرطة"; advice = "راجع دكتور في أقرب وقت عشان تقييم وخطة علاج مناسبة."; }
+  return { bmi: Math.round(bmi * 10) / 10, label: label, advice: advice };
+}
+function dueDateFromLMP(lmpISO, todayInput) {
+  var lmp = parseISODate(lmpISO);
+  if (!lmp) return null;
+  var today = todayInput ? dateOnly(todayInput) : dateOnly(new Date());
+  var due = addDays(lmp, 280);
+  var elapsed = diffDays(today, lmp);
+  return { due: due, dueISO: isoDate(due), daysLeft: diffDays(due, today),
+    gestationalDays: elapsed,
+    gestationalWeeks: elapsed >= 0 ? Math.floor(elapsed / 7) : null,
+    gestationalExtraDays: elapsed >= 0 ? elapsed % 7 : null };
+}
+function ovulationWindow(lmpISO, cycleLength) {
+  var lmp = parseISODate(lmpISO);
+  cycleLength = Number(cycleLength);
+  if (!lmp || !(cycleLength >= 21 && cycleLength <= 35)) return null;
+  var ovulation = addDays(lmp, cycleLength - 14);
+  return { ovulation: ovulation, ovulationISO: isoDate(ovulation),
+    fertileStart: addDays(ovulation, -5), fertileEnd: addDays(ovulation, 1),
+    nextPeriod: addDays(lmp, cycleLength) };
+}
+function renderVaccines() {
+  var children = readChildren();
+  var todayISO = isoDate(new Date());
+  var html = backHomeBtn() +
+    '<h2 class="page-title">تذكير تطعيمات الأطفال</h2>' +
+    '<p class="page-sub">دخّل تاريخ ميلاد طفلك وهنحسب لك مواعيد جرعات الجدول المصري الإجباري والجرعة الجاية. البيانات بتتحفظ على جهازك بس، من غير تسجيل.</p>' +
+    '<form id="child-form" class="card tool-card">' +
+    '<label class="field-label" for="child-name">اسم الطفل (اختياري)</label>' +
+    '<input id="child-name" type="text" maxlength="40" autocomplete="off" placeholder="مثال: يوسف">' +
+    '<label class="field-label" for="child-birth">تاريخ الميلاد</label>' +
+    '<input id="child-birth" type="date" required max="' + todayISO + '">' +
+    '<button type="submit" class="copy-btn tool-submit">احفظ واحسب المواعيد</button>' +
+    '<div id="child-form-note" class="tool-note" role="status"></div></form>';
+  if (!children.length) {
+    html += '<div class="empty-note">لسه مفيش طفل متسجل. أول ما تدخل تاريخ الميلاد هتظهر هنا المواعيد والتنبيهات.</div>';
+  }
+  children.forEach(function (child, idx) {
+    var list = vaccinationSchedule(child.birth, new Date()) || [];
+    var next = nextVaccination(child.birth, new Date());
+    var alert = vaccinationAlert(child, new Date());
+    html += '<section class="card child-card"><div class="child-head"><div>' +
+      "<h3>" + esc(child.name || "طفلي") + "</h3>" +
+      '<div class="muted">اتولد ' + esc(formatArabicDate(parseISODate(child.birth))) +
+      " · " + esc(childAgeLabel(child.birth, new Date())) + "</div></div>" +
+      '<button type="button" class="delete-child" data-delete-child="' + idx + '">احذف</button></div>';
+    if (alert) html += '<div class="vax-alert in-card ' + alert.kind + '">' + esc(alert.text) + "</div>";
+    if (next) {
+      html += '<div class="next-vax"><strong>الجرعة الجاية: تطعيم ' + esc(next.label) + "</strong><br>" +
+        esc(formatArabicDate(next.date)) +
+        (next.daysFromToday === 0 ? " — النهاردة" : next.daysFromToday === 1 ? " — بكرة" :
+         " — بعد " + next.daysFromToday + " يوم") +
+        "<br><span class=\"muted\">" + esc(next.details) + "</span></div>";
+    } else {
+      html += '<div class="next-vax"><strong>جدول التطعيمات الإجبارية خلص</strong> عند 18 شهر. ' +
+        "لو فاتت أي جرعة، روح الوحدة الصحية بالبطاقة الصحية وهيحددوا التعويض.</div>";
+    }
+    html += '<ol class="vax-list">' + list.map(function (v) {
+      var status = v.status === "overdue" ? "فات معادها" :
+        v.status === "soon" ? (v.daysFromToday === 0 ? "النهاردة" : "قربت") : "جاية";
+      return '<li class="vax-item ' + v.status + '"><div><strong>' + esc(v.label) + "</strong> — " +
+        esc(formatArabicDate(v.date)) + '<br><span class="muted">' + esc(v.details) + "</span></div>" +
+        '<span class="badge">' + status + "</span></li>";
+    }).join("") + "</ol></section>";
+  });
+  html += '<p class="tool-disclaimer">المواعيد دي حسب الجدول الإجباري العام، ولو جرعة فاتت أو الطفل تعبان يوم التطعيم اسأل الوحدة الصحية عن أنسب معاد للتعويض.</p>';
+  $("view").innerHTML = html;
+  var form = $("child-form");
+  if (form) form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var name = $("child-name").value.trim();
+    var birth = $("child-birth").value;
+    var note = $("child-form-note");
+    if (!parseISODate(birth) || parseISODate(birth) > dateOnly(new Date())) {
+      note.textContent = "دخّل تاريخ ميلاد صحيح مش في المستقبل.";
+      return;
+    }
+    var arr = readChildren();
+    arr.push({ name: name, birth: birth });
+    if (!saveChildren(arr)) { note.textContent = "مش قادر أحفظ على الجهاز دلوقتي."; return; }
+    toast("اتحفظ، ودي مواعيد التطعيمات");
+    renderVaccines(); animateView();
+  });
+  var deletes = document.querySelectorAll("[data-delete-child]");
+  for (var i = 0; i < deletes.length; i++) {
+    deletes[i].addEventListener("click", function () {
+      var arr = readChildren();
+      arr.splice(+this.getAttribute("data-delete-child"), 1);
+      saveChildren(arr);
+      renderVaccines(); animateView();
+    });
+  }
+}
+function renderCalculators() {
+  var todayISO = isoDate(new Date());
+  $("view").innerHTML = backHomeBtn() +
+    '<h2 class="page-title">حاسبات صحية</h2>' +
+    '<p class="page-sub">حسابات سريعة وتقديرية تساعدك تتابع، ومش بديل عن الدكتور.</p>' +
+    '<form id="bmi-form" class="card tool-card"><h3>كتلة الجسم</h3>' +
+    '<label class="field-label" for="bmi-weight">الوزن بالكيلو</label>' +
+    '<input id="bmi-weight" type="number" inputmode="decimal" min="20" max="400" step="0.1" required placeholder="مثال: 70">' +
+    '<label class="field-label" for="bmi-height">الطول بالسنتيمتر</label>' +
+    '<input id="bmi-height" type="number" inputmode="decimal" min="80" max="250" step="0.5" required placeholder="مثال: 170">' +
+    '<button type="submit" class="copy-btn tool-submit">احسب كتلة الجسم</button>' +
+    '<div id="bmi-result" class="tool-result" aria-live="polite"></div></form>' +
+    '<form id="due-form" class="card tool-card"><h3>معاد الولادة المتوقع</h3>' +
+    '<label class="field-label" for="due-lmp">أول يوم في آخر دورة شهرية</label>' +
+    '<input id="due-lmp" type="date" required max="' + todayISO + '">' +
+    '<button type="submit" class="copy-btn tool-submit">احسب معاد الولادة</button>' +
+    '<div id="due-result" class="tool-result" aria-live="polite"></div></form>' +
+    '<form id="ovulation-form" class="card tool-card"><h3>أيام التبويض والخصوبة</h3>' +
+    '<label class="field-label" for="ovulation-lmp">أول يوم في آخر دورة شهرية</label>' +
+    '<input id="ovulation-lmp" type="date" required max="' + todayISO + '">' +
+    '<label class="field-label" for="ovulation-cycle">طول الدورة بالأيام</label>' +
+    '<input id="ovulation-cycle" type="number" inputmode="numeric" min="21" max="35" step="1" value="28" required>' +
+    '<button type="submit" class="copy-btn tool-submit">احسب أيام التبويض</button>' +
+    '<div id="ovulation-result" class="tool-result" aria-live="polite"></div></form>' +
+    '<p class="tool-disclaimer">النتائج تقديرية: كتلة الجسم مش بتميز العضلات من الدهون، ومعاد الولادة والتبويض بيختلفوا حسب انتظام الدورة وحالة كل واحدة. المتابعة مع الدكتور هي الأساس.</p>';
+  $("bmi-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var r = calculateBMI($("bmi-weight").value, $("bmi-height").value);
+    $("bmi-result").innerHTML = r
+      ? "<strong>كتلة جسمك " + r.bmi + " — " + esc(r.label) + "</strong><br>" + esc(r.advice)
+      : "دخّل وزن وطول صحيحين.";
+  });
+  $("due-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var r = dueDateFromLMP($("due-lmp").value, new Date());
+    if (!r || r.gestationalDays < 0) { $("due-result").textContent = "دخّل تاريخ صحيح."; return; }
+    $("due-result").innerHTML = "<strong>معاد الولادة المتوقع: " + esc(formatArabicDate(r.due)) + "</strong><br>" +
+      "عمر الحمل النهاردة حوالي " + r.gestationalWeeks + " أسبوع" +
+      (r.gestationalExtraDays ? " و" + r.gestationalExtraDays + " أيام" : "") +
+      (r.daysLeft >= 0 ? "، وفاضل حوالي " + r.daysLeft + " يوم على المعاد المتوقع." :
+       "، والمعاد المتوقع عدى من " + Math.abs(r.daysLeft) + " يوم — تابعي مع الدكتور.");
+  });
+  $("ovulation-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var r = ovulationWindow($("ovulation-lmp").value, $("ovulation-cycle").value);
+    $("ovulation-result").innerHTML = r
+      ? "<strong>يوم التبويض المتوقع: " + esc(formatArabicDate(r.ovulation)) + "</strong><br>" +
+        "أيام الخصوبة الأعلى من " + esc(formatArabicDate(r.fertileStart)) +
+        " لحد " + esc(formatArabicDate(r.fertileEnd)) +
+        ".<br>الدورة الجاية المتوقعة: " + esc(formatArabicDate(r.nextPeriod)) + "."
+      : "دخّل تاريخ صحيح وطول دورة بين 21 و35 يوم.";
+  });
+}
+
 function renderHome() {
   var h = UI.hero;
   $("view").innerHTML =
     '<div class="brand"><img src="assets/nigm-logo.jpg" alt="لوجو المثقف الصحي">' +
     '<div class="brand-name">المثقف الصحي</div></div>' +
+    dailyMessageHtml() + homeVaccinationAlertsHtml() +
     '<div class="tiles" role="group" aria-label="' + esc(h.tilesGroupLabel) + '">' +
     '<button type="button" class="tile topics" data-nav="topics"><span class="tile-num">١</span>' +
     "<h3>" + esc(h.topicsTile.title) + "</h3><p>" + esc(h.topicsTile.description) + "</p>" +
@@ -1417,7 +1838,13 @@ function renderHome() {
     '<span class="tile-open">افتح الرد على الشائعات ←</span></button>' +
     '<button type="button" class="tile news" data-nav="news"><span class="tile-num">٣</span>' +
     "<h3>أخبار ومقالات صحية</h3><p>أخبار الصحة في مصر من مصادر رسمية، ومقالات توعية تقراها هنا</p>" +
-    '<span class="tile-open">افتح الأخبار والمقالات ←</span></button></div>' +
+    '<span class="tile-open">افتح الأخبار والمقالات ←</span></button>' +
+    '<button type="button" class="tile vaccines" data-nav="vaccines"><span class="tile-num">٤</span>' +
+    "<h3>تذكير تطعيمات الأطفال</h3><p>دخّل تاريخ ميلاد طفلك واعرف الجرعة الجاية ومعادها</p>" +
+    '<span class="tile-open">افتح تذكير التطعيمات ←</span></button>' +
+    '<button type="button" class="tile calculators" data-nav="calculators"><span class="tile-num">٥</span>' +
+    "<h3>حاسبات صحية</h3><p>كتلة الجسم، معاد الولادة المتوقع، وأيام التبويض</p>" +
+    '<span class="tile-open">افتح الحاسبات ←</span></button></div>' +
     '<div class="hotlines" role="group" aria-label="' + esc(h.hotlinesGroupLabel) + '">' +
     h.hotlines.map(function (x) {
       return '<a class="hotline" href="' + esc(x.href) + '" aria-label="' + esc(x.ariaLabel) + '">' +
@@ -1430,6 +1857,7 @@ function renderHome() {
     "</div>" +
     '<div class="contact-line">للشكاوى والاقتراحات: ' +
     '<a class="contact-mail" href="mailto:mrnageb1999@gmail.com?subject=%D8%B4%D9%83%D9%88%D9%89%20%D8%A3%D9%88%20%D8%A7%D9%82%D8%AA%D8%B1%D8%A7%D8%AD%20%E2%80%94%20%D8%A7%D9%84%D9%85%D8%AB%D9%82%D9%81%20%D8%A7%D9%84%D8%B5%D8%AD%D9%8A" aria-label="ابعت بريد إلكتروني للشكاوى والاقتراحات">mrnageb1999@gmail.com</a></div></div>';
+  bindDailyMessage();
 }
 /* ---------- الموضوعات ---------- */
 function sectionCards(s) { return D.topics.filter(function (t) { return t.cat === s.title; }); }
@@ -1437,6 +1865,85 @@ function topicCardBtn(t, idx) {
   return '<button type="button" class="card topic-card-btn" data-topic="' + idx + '">' +
     "<h3>" + esc(t.title) + "</h3><p class=\"muted\">" + esc(t.short) + "</p>" +
     '<span class="open-link">اقرأ الموضوع والمصدر ←</span></button>';
+}
+
+/* ---------- أيقونة بحث القسم (كتابة وصوت) ---------- */
+var SEARCH_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 1 0 4.6 13.5l4.7 4.7 1.7-1.7-4.7-4.7A7.5 7.5 0 0 0 10.5 3Zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z"/></svg>';
+var MIC_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>';
+function sectionSearchHead(titleHtml, key, open) {
+  return '<div class="section-head-row">' + titleHtml +
+    '<button type="button" class="search-toggle-btn" data-search-toggle="' + key + '" aria-label="ابحث في القسم" aria-expanded="' + (open ? "true" : "false") + '">' +
+    SEARCH_ICON_SVG + '<span>بحث</span></button></div>';
+}
+function sectionSearchBox(key, inputHtml, open) {
+  return '<div class="search-box section-search-box" id="' + key + '-search-wrap"' + (open ? "" : " hidden") + '>' + inputHtml +
+    '<button type="button" class="search-mic-btn" data-search-mic="' + key + '" aria-label="ابحث بصوتك">' + MIC_ICON_SVG + '</button>' +
+    '<p class="search-voice-status" id="' + key + '-search-status" role="status"></p></div>';
+}
+var sectionVoiceRecognition = null;
+function bindSectionSearch(key, st, inputId, rerender) {
+  var toggle = document.querySelector('[data-search-toggle="' + key + '"]');
+  var wrap = $(key + "-search-wrap");
+  var input = $(inputId);
+  if (toggle && wrap && input) toggle.addEventListener("click", function () {
+    st.searchOpen = true;
+    wrap.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    input.focus();
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) {}
+    wrap.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+  var mic = document.querySelector('[data-search-mic="' + key + '"]');
+  if (!mic || !input) return;
+  mic.addEventListener("click", function () {
+    var status = $(key + "-search-status");
+    function say(msg, listening) {
+      if (status) { status.textContent = msg; status.classList.toggle("listening", !!listening); }
+    }
+    if (sectionVoiceRecognition) { try { sectionVoiceRecognition.stop(); } catch (e) {} return; }
+    var Ctor = (typeof recognitionConstructor === "function") ? recognitionConstructor() : null;
+    if (!Ctor) {
+      var m = "البحث بالصوت مش متاح هنا. افتح نسخة الويب في كروم على الموبايل، أو اكتب كلمة البحث.";
+      say(m, false); if (typeof toast === "function") toast(m); return;
+    }
+    var rec = new Ctor();
+    sectionVoiceRecognition = rec;
+    rec.lang = "ar-EG"; rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 1;
+    var finalText = "", interimText = "", hadError = false;
+    rec.onstart = function () { mic.classList.add("listening"); say("بسمعك… قول كلمة البحث بالعامية.", true); };
+    rec.onresult = function (event) {
+      var interim = "";
+      for (var i = event.resultIndex; i < event.results.length; i++) {
+        var t = event.results[i][0] && event.results[i][0].transcript || "";
+        if (event.results[i].isFinal) finalText += t; else interim += t;
+      }
+      interimText = interim;
+      var shown = (finalText + interim).trim();
+      if (shown) { input.value = shown; say("سمعتك: «" + shown + "»", true); }
+    };
+    rec.onerror = function (event) {
+      hadError = true;
+      var msg = (typeof recognitionErrorMessage === "function")
+        ? recognitionErrorMessage(event && event.error).replace(/سؤالك/g, "كلمة البحث").replace(/ونجم هيرد/g, "")
+        : "حصلت مشكلة في الريكورد. جرّب تاني أو اكتب كلمة البحث.";
+      say(msg, false); if (typeof toast === "function") toast(msg);
+    };
+    rec.onend = function () {
+      sectionVoiceRecognition = null;
+      mic.classList.remove("listening");
+      if (hadError) return;
+      var transcript = (finalText || interimText || input.value || "").trim();
+      if (transcript) {
+        st.query = transcript; st.searchOpen = true;
+        rerender();
+        var ni = $(inputId); if (ni) ni.focus();
+      } else say("ما سمعتش كلمة واضحة. دوس الميكروفون واتكلم تاني، أو اكتب كلمة البحث.", false);
+    };
+    try { rec.start(); } catch (e) {
+      sectionVoiceRecognition = null; mic.classList.remove("listening");
+      say("حصلت مشكلة في الريكورد. جرّب تاني أو اكتب كلمة البحث.", false);
+    }
+  });
 }
 function renderTopics() {
   var tp = UI.topicsPanel, st = state.topics, html = backHomeBtn();
@@ -1504,9 +2011,10 @@ function renderTopics() {
       });
     }
   } else {
-    html += '<h2 class="page-title">' + esc(tp.heading) + "</h2>" +
-      '<div class="search-box"><input id="topics-search" type="search" aria-label="' + esc(tp.searchAriaLabel) +
-      '" placeholder="' + esc(tp.searchPlaceholder) + '" value="' + esc(st.query) + '"></div>';
+    var topicsSearchOpen = !!(st.searchOpen || st.query.trim());
+    html += sectionSearchHead('<h2 class="page-title">' + esc(tp.heading) + "</h2>", "topics", topicsSearchOpen) +
+      sectionSearchBox("topics", '<input id="topics-search" type="search" aria-label="' + esc(tp.searchAriaLabel) +
+      '" placeholder="' + esc(tp.searchPlaceholder) + '" value="' + esc(st.query) + '">', topicsSearchOpen);
     if (st.query.trim()) {
       var res = ranked(D.topics, topicScoreDetail, st.query, 3);
       /* بحث نصي بسيط كمان عشان الكلمات الجزئية */
@@ -1554,6 +2062,7 @@ function renderTopics() {
     var ni = $("topics-search");
     if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} }
   });
+  bindSectionSearch("topics", state.topics, "topics-search", renderTopics);
 }
 function renderCampaign(tp) {
   var c = tp.campaign, st = state.topics;
@@ -1616,11 +2125,12 @@ function renderRumors() {
     });
     list = scored.map(function (x) { return x.item; });
   }
+  var rumorsSearchOpen = !!(st.searchOpen || st.query.trim());
   var html = backHomeBtn() +
-    '<h2 class="page-title">الرد على الشائعات</h2>' +
+    sectionSearchHead('<h2 class="page-title">الرد على الشائعات</h2>', "rumors", rumorsSearchOpen) +
     '<p class="page-sub">الشائعة اللي وصلتك، هنرد عليها: صح ولا غلط، وليه، ونعمل إيه. ' + esc(rp.listDescription) + "</p>" +
-    '<div class="search-box"><input id="rumors-search" type="search" aria-label="' + esc(rp.searchAriaLabel) +
-    '" placeholder="' + esc(rp.searchPlaceholder) + '" value="' + esc(st.query) + '"></div>' +
+    sectionSearchBox("rumors", '<input id="rumors-search" type="search" aria-label="' + esc(rp.searchAriaLabel) +
+    '" placeholder="' + esc(rp.searchPlaceholder) + '" value="' + esc(st.query) + '">', rumorsSearchOpen) +
     '<div class="chips" role="group" aria-label="' + esc(rp.filtersGroupLabel) + '">' +
     cats.map(function (cat) {
       return '<button type="button" class="chip' + (st.cat === cat ? " active" : "") + '" data-cat="' + esc(cat) + '">' + esc(cat) + "</button>";
@@ -1656,6 +2166,7 @@ function renderRumors() {
     var ni = $("rumors-search");
     if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} }
   });
+  bindSectionSearch("rumors", state.rumors, "rumors-search", renderRumors);
 }
 
 /* ---------- الأخبار والمقالات ---------- */
@@ -1781,10 +2292,11 @@ function renderNews() {
     }
     st.articleId = null;
   }
-  html += '<h2 class="page-title">أخبار ومقالات صحية</h2>' +
+  var newsSearchOpen = !!(st.searchOpen || st.query.trim());
+  html += sectionSearchHead('<h2 class="page-title">أخبار ومقالات صحية</h2>', "news", newsSearchOpen) +
     '<p class="page-sub">أخبار الصحة المرتبطة بمصر من مصادرها الرسمية، ومقالات توعية أصلية تقراها هنا في التطبيق.</p>' +
-    '<div class="search-box"><input id="news-search" type="search" aria-label="ابحث في الأخبار والمقالات" ' +
-    'placeholder="ابحث عن خبر أو مقال…" value="' + esc(st.query) + '"></div>';
+    sectionSearchBox("news", '<input id="news-search" type="search" aria-label="ابحث في الأخبار والمقالات" ' +
+    'placeholder="ابحث عن خبر أو مقال…" value="' + esc(st.query) + '">', newsSearchOpen);
   /* أخبار حية من خلاصة منظمة الصحة العالمية (أونلاين)،
      والروابط الثابتة تحتها بتظهر دايمًا حتى أوفلاين */
   var feed = (st.feed || []).filter(isEgyptNews)
@@ -1833,6 +2345,7 @@ function renderNews() {
     var ni = $("news-search");
     if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} }
   });
+  bindSectionSearch("news", state.news, "news-search", renderNews);
   loadWhoNews();
 }
 function loadWhoNews() {
@@ -1883,6 +2396,8 @@ function render() {
   if (state.view === "topics") renderTopics();
   else if (state.view === "rumors") renderRumors();
   else if (state.view === "news") renderNews();
+  else if (state.view === "vaccines") renderVaccines();
+  else if (state.view === "calculators") renderCalculators();
   else renderHome();
   animateView();
   window.scrollTo(0, 0);
@@ -2298,6 +2813,7 @@ var ACTION_ICONS = {
   speak: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4Zm13.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15Zm-2-7.6v2.1a6 6 0 0 1 0 11v2.1a8 8 0 0 0 0-15.2Z"/></svg>',
   source: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h11l5 5v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm10 1.5V9h4.5L15 4.5ZM8 13h8v2H8v-2Zm0 4h5v2H8v-2Z"/></svg>',
   copy: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 8h12v13H8zM4 4h12v2H6v11H4z"/></svg>',
+  share: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l4.5 4.5-1.4 1.4L13 6.8V16h-2V6.8L8.9 8.9 7.5 7.5 12 3ZM5 12h3v7h8v-7h3v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8Z"/></svg>',
   speed: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V4Zm1 3.2 5.6 5.6-1.4 1.4-5.6-5.6L13 7.2ZM11 19a2 2 0 1 1 2-2 2 2 0 0 1-2 2Z"/></svg>'
 };
 function actionButton(icon, label, ariaLabel) {
@@ -2326,7 +2842,143 @@ function copyReplyText(text, button) {
     document.body.removeChild(area);
   } catch (e) { done(false); }
 }
-function decorateBotMessage(div, html, autoSpeak, voiceClip, voiceQuestion) {
+
+/* مشاركة إجابة نجم كصورة: canvas فيه الشعار والاسم والسؤال والإجابة،
+   ولو الإجابة طويلة الخط بيصغر والنص بيتقص بحد معقول مع إشارة للباقي */
+function plainTextFromHtml(html) {
+  if (typeof document !== "undefined" && document.createElement) {
+    var box = document.createElement("div");
+    box.innerHTML = String(html || "");
+    var remove = box.querySelectorAll(".msg-name, details.msg-source, button, script, style");
+    for (var i = 0; i < remove.length; i++)
+      if (remove[i].parentNode) remove[i].parentNode.removeChild(remove[i]);
+    var blocks = box.querySelectorAll("p, li, h1, h2, h3, h4, br, div");
+    for (var k = 0; k < blocks.length; k++) blocks[k].appendChild(document.createTextNode("\n"));
+    return (box.textContent || "").replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n")
+      .replace(/\n{2,}/g, "\n").trim();
+  }
+  return String(html || "").replace(/<details[\s\S]*?<\/details>/gi, " ")
+    .replace(/<\/(p|li|h1|h2|h3|h4|div)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim();
+}
+function wrapCanvasLines(ctx, text, maxWidth) {
+  var lines = [];
+  String(text || "").split("\n").forEach(function (para) {
+    var words = para.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return;
+    var line = words[0];
+    for (var i = 1; i < words.length; i++) {
+      var trial = line + " " + words[i];
+      if (ctx.measureText(trial).width <= maxWidth) line = trial;
+      else { lines.push(line); line = words[i]; }
+    }
+    lines.push(line);
+  });
+  return lines;
+}
+function loadLogoImage() {
+  return new Promise(function (resolve) {
+    var img = new Image();
+    img.onload = function () { resolve(img); };
+    img.onerror = function () { resolve(null); };
+    img.src = "assets/nigm-logo.jpg";
+  });
+}
+function buildAnswerImage(question, answerText) {
+  return loadLogoImage().then(function (logo) {
+    var W = 1080, pad = 72, maxW = W - pad * 2;
+    var q = String(question || "").trim();
+    var answer = String(answerText || "").trim();
+    var truncated = false;
+    if (answer.length > 1100) { answer = answer.slice(0, 1100).trim(); truncated = true; }
+    if (q.length > 220) q = q.slice(0, 220).trim() + "…";
+    var measure = document.createElement("canvas").getContext("2d");
+    var fontFamily = 'system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif';
+    var qFont = "700 40px " + fontFamily;
+    measure.font = qFont;
+    var qLines = wrapCanvasLines(measure, q, maxW - 48);
+    var aSize = answer.length > 750 ? 34 : answer.length > 450 ? 38 : 42;
+    var aFont = "400 " + aSize + "px " + fontFamily;
+    measure.font = aFont;
+    var aLines = wrapCanvasLines(measure, answer, maxW);
+    if (aLines.length > 26) { aLines = aLines.slice(0, 26); truncated = true; }
+    var headerH = 190, qBoxH = qLines.length * 56 + 44;
+    var aH = aLines.length * (aSize + 22);
+    var H = headerH + 44 + qBoxH + 36 + aH + (truncated ? 54 : 0) + 110;
+    var canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+    var ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff8ec"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#0a1e5e"; ctx.fillRect(0, 0, W, headerH);
+    ctx.fillStyle = "#e3b505"; ctx.fillRect(0, headerH, W, 8);
+    /* الشعار دائري على اليمين (بداية السطر في العربي) */
+    var cx = W - pad - 62, cy = headerH / 2, r = 62;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath(); ctx.clip();
+    if (logo) ctx.drawImage(logo, cx - r, cy - r, r * 2, r * 2);
+    else { ctx.fillStyle = "#0b63b8"; ctx.fillRect(cx - r, cy - r, r * 2, r * 2); }
+    ctx.restore();
+    ctx.strokeStyle = "#e3b505"; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffffff"; ctx.font = "800 58px " + fontFamily;
+    ctx.fillText("المثقف الصحي", cx - r - 34, cy - 34);
+    ctx.fillStyle = "#f3d27a"; ctx.font = "700 34px " + fontFamily;
+    ctx.fillText("نجم للرد على تساؤلاتكم", cx - r - 34, cy + 38);
+    var y = headerH + 44;
+    /* صندوق السؤال */
+    ctx.fillStyle = "#eef4fc";
+    ctx.strokeStyle = "#c9dcf5"; ctx.lineWidth = 3;
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(pad, y, maxW, qBoxH, 28); ctx.fill(); ctx.stroke(); }
+    else { ctx.fillRect(pad, y, maxW, qBoxH); ctx.strokeRect(pad, y, maxW, qBoxH); }
+    ctx.fillStyle = "#0a1e5e"; ctx.font = qFont;
+    qLines.forEach(function (line, i) {
+      ctx.fillText(line, W - pad - 24, y + 22 + 28 + i * 56);
+    });
+    y += qBoxH + 36;
+    ctx.fillStyle = "#17233b"; ctx.font = aFont;
+    aLines.forEach(function (line, i) {
+      ctx.fillText(line, W - pad, y + (aSize + 22) / 2 + i * (aSize + 22));
+    });
+    y += aH;
+    if (truncated) {
+      ctx.fillStyle = "#5b6a84"; ctx.font = "700 32px " + fontFamily;
+      ctx.fillText("… وباقي الإجابة في التطبيق", W - pad, y + 30);
+      y += 54;
+    }
+    ctx.fillStyle = "#b8860b"; ctx.font = "800 32px " + fontFamily;
+    ctx.fillText("المثقف الصحي — توعية صحية بالعامية المصرية", W - pad, H - 56);
+    return new Promise(function (resolve) {
+      if (canvas.toBlob) canvas.toBlob(resolve, "image/png");
+      else resolve(null);
+    });
+  });
+}
+function shareAnswerImage(question, answerText, button) {
+  var label = button && button.querySelector("span");
+  var old = label ? label.textContent : "";
+  if (label) label.textContent = "بيجهز…";
+  function restore() { if (label) label.textContent = old; }
+  buildAnswerImage(question, answerText).then(function (blob) {
+    restore();
+    if (!blob) { toast("مش قادر أجهز الصورة دلوقتي"); return; }
+    var file = null;
+    try { file = new File([blob], "المثقف-الصحي-إجابة-نجم.png", { type: "image/png" }); } catch (e) {}
+    if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: "إجابة نجم — المثقف الصحي",
+        text: String(question || "") }).catch(function () {});
+      return;
+    }
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = "المثقف-الصحي-إجابة-نجم.png";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    toast("نزلت الصورة، شاركها من عندك");
+  }).catch(function () { restore(); toast("مش قادر أجهز الصورة دلوقتي"); });
+}
+
+function decorateBotMessage(div, html, autoSpeak, voiceClip, voiceQuestion, question) {
   div.innerHTML = '<div class="msg-name">★ نجم</div>' + html;
   var spokenText = speechTextFromHtml(html);
   /* شريط أيقونات صغير في صف واحد تحت الرسالة زي واتساب وماسنجر */
@@ -2374,6 +3026,14 @@ function decorateBotMessage(div, html, autoSpeak, voiceClip, voiceQuestion) {
       copyReplyText(cleanSpeechText(spokenText), copyButton);
     });
     bar.appendChild(copyButton);
+    if (question) {
+      var shareButton = actionButton("share", "شارك صورة", "شارك الإجابة كصورة");
+      shareButton.classList.add("share-btn");
+      shareButton.addEventListener("click", function () {
+        shareAnswerImage(question, plainTextFromHtml(html), shareButton);
+      });
+      bar.appendChild(shareButton);
+    }
   }
   if (bar.children.length) div.appendChild(bar);
   if (sourceBody) div.appendChild(sourceBody);
@@ -2488,46 +3148,107 @@ function addMsg(html, who, opts) {
   var div = document.createElement("div");
   div.className = "msg " + who;
   if (who === "bot" && !(opts && opts.typing)) decorateBotMessage(div, html, !!(opts && opts.autoSpeak), opts && opts.voiceClip,
-      opts && opts.voiceQuestion);
+      opts && opts.voiceQuestion, opts && opts.question);
   else div.innerHTML = (who === "bot" ? '<div class="msg-name">★ نجم</div>' : "") + html;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
   return div;
 }
+var WAITING_TEXT = "استنى عليّا ثانية واحدة، بدوّرلك على الإجابة الموثقة";
+function typingHtml() {
+  return '<p class="typing" aria-label="نجم بيكتب"><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>';
+}
+function showReplyIn(div, r, opts) {
+  if (opts && opts.fromVoice) stopSpeaking(); /* اقطع عبارة الانتظار */
+  decorateBotMessage(div, r.html, !!(opts && opts.fromVoice), null, r.voiceQuestion, (opts && opts.question) || r.question);
+  var box = $("chat-messages");
+  if (box) box.scrollTop = box.scrollHeight;
+}
+/* مسار الذكاء الاصطناعي: رسالة انتظار مكتوبة (وصوت محمود لو السؤال
+   صوتي)، مزامنة فورية الأول يمكن الإجابة وصلت أونلاين، ولو لسه
+   مجهول أو اختيارات اترفضت بـ«مش دي» نسأل الوسيط بأقرب إجابات
+   موثقة، وأي فشل (أوفلاين/حصة/مفيش رد موثق) يقع على رد المجهول
+   المحلي: تسجيل للمراجعة + الخطوط الساخنة */
+function goAiPath(q, fallback, opts, typing) {
+  typing.innerHTML = '<div class="msg-name">★ نجم</div>' +
+    '<p class="waiting-note">' + WAITING_TEXT + "…</p>" + typingHtml();
+  var box = $("chat-messages");
+  if (box) box.scrollTop = box.scrollHeight;
+  if (opts && opts.fromVoice) playVoiceClip(NIGM_VOICE.waiting, null);
+  function show(r) { showReplyIn(typing, r, opts); }
+  syncOnline(true).then(function () {
+    var retry;
+    try { retry = nigmReply(q); } catch (e) { retry = fallback; }
+    if (retry.kind !== "unknown-health" && retry.kind !== "choice") { show(retry); return null; }
+    return aiAsk(q).then(function (ai) { show(ai || fallback); });
+  }).catch(function () {
+    aiAsk(q).then(function (ai) { show(ai || fallback); },
+                  function () { show(fallback); });
+  });
+}
+/* عرض الاختيارات: زرار لكل موضوع + «مش دي». بعد الاختيار الأزرار
+   كلها بتتعطل والمختار بيتميز، والإجابة بتظهر في رسالة جديدة.
+   «مش دي» بتسجل السؤال للمراجعة وتروح لمسار الذكاء الاصطناعي */
+function renderChoice(div, reply, opts) {
+  div.innerHTML = '<div class="msg-name">★ نجم</div>' + reply.html;
+  var wrap = document.createElement("div");
+  wrap.className = "choice-actions";
+  var buttons = [];
+  function lock(chosen) {
+    buttons.forEach(function (b) { b.disabled = true; });
+    if (chosen) chosen.classList.add("selected");
+  }
+  reply.choices.forEach(function (choice) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "choice-btn";
+    btn.textContent = choice.label;
+    btn.addEventListener("click", function () {
+      if (btn.disabled) return;
+      lock(btn);
+      stopSpeaking();
+      addMsg(choice.html, "bot",
+        { autoSpeak: !!(opts && opts.fromVoice), voiceQuestion: choice.voiceQuestion,
+          question: reply.question });
+    });
+    buttons.push(btn);
+    wrap.appendChild(btn);
+  });
+  var notThis = document.createElement("button");
+  notThis.type = "button";
+  notThis.className = "choice-btn not-this";
+  notThis.textContent = "مش دي";
+  notThis.addEventListener("click", function () {
+    if (notThis.disabled) return;
+    lock(notThis);
+    stopSpeaking();
+    var fallback = unknownHealthReply(reply.question, "");
+    var typing = addMsg(typingHtml(), "bot", { typing: true });
+    goAiPath(reply.question, fallback, opts, typing);
+  });
+  buttons.push(notThis);
+  wrap.appendChild(notThis);
+  div.appendChild(wrap);
+  var box = $("chat-messages");
+  if (box) box.scrollTop = box.scrollHeight;
+  if (opts && opts.fromVoice) speakText(speechTextFromHtml(reply.html), null);
+}
 function askNigm(q, opts) {
   q = String(q || "").trim();
   if (!q) return;
+  opts = opts || {};
+  if (!opts.question) opts.question = q;
   stopSpeaking();
   addMsg((opts && opts.fromVoice ? '<div class="voice-question-label">سؤال صوتي</div>' : "") +
     "<p>" + esc(q) + "</p>", "user");
-  var typing = addMsg('<p class="typing" aria-label="نجم بيكتب"><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>', "bot", { typing: true });
+  var typing = addMsg(typingHtml(), "bot", { typing: true });
   setTimeout(function () {
     var reply;
     try { reply = nigmReply(q); }
     catch (e) { reply = { kind: "error", html: "<p>" + esc(UI.failureNotice) + "</p>" }; }
-    var box = $("chat-messages");
-    function show(r) {
-      if (opts && opts.fromVoice) stopSpeaking(); /* اقطع عبارة الانتظار */
-      decorateBotMessage(typing, r.html, !!(opts && opts.fromVoice), null, r.voiceQuestion);
-      box.scrollTop = box.scrollHeight;
-    }
-    if (reply.kind !== "unknown-health") { show(reply); return; }
-    /* سؤال صوتي هياخد وقت في المزامنة/الذكاء: عبارة انتظار بصوت محمود،
-       وبتتقطع أول ما الرد يجهز ويتقال بصوت الجهاز */ 
-    if (opts && opts.fromVoice) playVoiceClip(NIGM_VOICE.waiting, null);
-    /* سؤال صحي مجهول محليًا (واتسجل خلاص للمراجعة): سيب مؤشر الكتابة،
-       جرّب مزامنة فورية الأول (يمكن إجابته وصلت أونلاين)، ولو لسه
-       مجهول اسأل وسيط الذكاء الاصطناعي بأقرب إجابات موثقة، ولو فشل
-       أو الحصة خلصت اعرض الرد المحلي المجهول زي ما هو */
-    syncOnline(true).then(function () {
-      var retry;
-      try { retry = nigmReply(q); } catch (e) { retry = reply; }
-      if (retry.kind !== "unknown-health") { show(retry); return null; }
-      return aiAsk(q).then(function (ai) { show(ai || reply); });
-    }).catch(function () {
-      aiAsk(q).then(function (ai) { show(ai || reply); },
-                    function () { show(reply); });
-    });
+    if (reply.kind === "choice") { renderChoice(typing, reply, opts); return; }
+    if (reply.kind !== "unknown-health") { showReplyIn(typing, reply, opts); return; }
+    goAiPath(q, reply, opts, typing);
   }, 350);
 }
 function openChat(prefillQuestion) {
@@ -2724,7 +3445,9 @@ if (typeof document !== "undefined" && document.getElementById("view")) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { normalize: normalize, nigmReply: nigmReply, contentTokens: contentTokens,
     topicScoreDetail: topicScoreDetail, rumorScoreDetail: rumorScoreDetail,
-    approvedMatch: approvedMatch, isHealthRelated: isHealthRelated, healthSignalLevel: healthSignalLevel, hasStrongHealthSignal: hasStrongHealthSignal, hasHealthDoubt: hasHealthDoubt, isClearlyOffTopic: isClearlyOffTopic, data: D,
+    approvedMatch: approvedMatch, approvedConfident: approvedConfident,
+    approvedChoiceCandidates: approvedChoiceCandidates, unknownHealthReply: unknownHealthReply,
+    isHealthRelated: isHealthRelated, healthSignalLevel: healthSignalLevel, hasStrongHealthSignal: hasStrongHealthSignal, hasHealthDoubt: hasHealthDoubt, isClearlyOffTopic: isClearlyOffTopic, data: D,
     lastApprovedCands: function () { return LAST_APPROVED_CANDS; },
     syncAnswersOnline: syncAnswersOnline, flushUnknownQuestions: flushUnknownQuestions,
     syncOnline: syncOnline,
@@ -2736,6 +3459,16 @@ if (typeof module !== "undefined" && module.exports) {
     splitSpeechText: splitSpeechText, voiceInputSupported: voiceInputSupported,
     speechOutputSupported: speechOutputSupported, pickArabicVoice: pickArabicVoice, NIGM_VOICE: NIGM_VOICE, playVoiceClip: playVoiceClip,
     sha256Hex: sha256Hex, answerAudioUrl: answerAudioUrl, playAnswerAudio: playAnswerAudio, ANSWER_AUDIO: ANSWER_AUDIO,
-    speechRate: speechRate, cycleSpeechRate: cycleSpeechRate, speakText: speakText, stopSpeaking: stopSpeaking };
+    speechRate: speechRate, cycleSpeechRate: cycleSpeechRate, speakText: speakText, stopSpeaking: stopSpeaking,
+    askNigm: askNigm, renderChoice: renderChoice, goAiPath: goAiPath, waitingText: WAITING_TEXT,
+    vaccinationSchedule: vaccinationSchedule, nextVaccination: nextVaccination,
+    latestOverdueVaccination: latestOverdueVaccination, vaccinationAlert: vaccinationAlert,
+    childAgeLabel: childAgeLabel, readChildren: readChildren, saveChildren: saveChildren,
+    dailyCampaignMessage: dailyCampaignMessage, calculateBMI: calculateBMI,
+    dueDateFromLMP: dueDateFromLMP, ovulationWindow: ovulationWindow,
+    renderVaccines: renderVaccines, renderCalculators: renderCalculators,
+    plainTextFromHtml: plainTextFromHtml, wrapCanvasLines: wrapCanvasLines,
+    buildAnswerImage: buildAnswerImage, shareAnswerImage: shareAnswerImage,
+    formatArabicDate: formatArabicDate, addMonthsClamped: addMonthsClamped };
 }
 })();
