@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "46.0";
+var APP_VERSION = "47.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -1915,7 +1915,9 @@ function toggleTheme() {
 function homeToolsHtml() {
   var idx = fontLevelIndex(), dark = currentTheme() === "dark";
   var notify = "";
-  if (typeof window !== "undefined" && "Notification" in window &&
+  if (androidNotify() && androidNotify().permissionState() !== "granted")
+    notify = '<button type="button" class="tool-chip" data-notify>🔔 فعّل التنبيهات</button>';
+  else if (typeof window !== "undefined" && "Notification" in window &&
       window.Notification && window.Notification.permission === "default")
     notify = '<button type="button" class="tool-chip" data-notify>🔔 فعّل التنبيهات</button>';
   return '<div class="home-tools" role="group" aria-label="المفضلة وحجم الخط والوضع الليلي">' +
@@ -2096,11 +2098,12 @@ function bindDailyMessage() {
   });
 }
 
-/* ================= تنبيهات جوه التطبيق عند الفتح =================
-   تطعيم قرب (48 ساعة) + يوم صحي عالمي بعد يومين + كتلة جسم
-   عالية/واطية كل فترة + أيام تبويض/خصوبة ممتازة الفترة دي.
-   التنبيه والتطبيق مقفول محتاج Google Play، فالأساس هنا التنبيه
-   جوه التطبيق، ولو الجهاز سمح بإذن إشعارات بنبعت إشعار كمان. */
+/* ================= التنبيهات =================
+   جوه التطبيق عند الفتح + إشعارات أندرويد محلية حقيقية في الـAPK
+   (منبهات نظام تشتغل والتطبيق مقفول، من غير Google Play):
+   تطعيم قبلها بـ48 ساعة + يوم صحي عالمي قبلها بيومين + كتلة جسم
+   عالية/واطية كل أسبوع + أيام تبويض/خصوبة. نسخة الويب إذنها
+   اختياري من زرار «فعّل التنبيهات». */
 var LAST_BMI_KEY = "mithaqaf_last_bmi_v1";
 var LAST_OVULATION_KEY = "mithaqaf_last_ovulation_v1";
 var ALERT_SHOWN_KEY = "mithaqaf_alert_shown_v1";
@@ -2277,6 +2280,126 @@ function homeAlertsHtml() {
   return html;
 }
 function homeVaccinationAlertsHtml() { return homeAlertsHtml(); }
+/* ---------- جدولة إشعارات الأندرويد المحلية (APK بس) ---------- */
+var NOTIFY_ASKED_KEY = "mithaqaf_notify_asked_v1";
+function androidNotify() {
+  return (typeof window !== "undefined" && window.AndroidNotify &&
+    window.AndroidNotify.schedule) ? window.AndroidNotify : null;
+}
+function notifyAt(date, hour) {
+  var d = dateOnly(date); d.setHours(hour || 9, 0, 0, 0); return d.getTime();
+}
+function buildScheduledNotifications(nowInput) {
+  var now = nowInput ? new Date(nowInput) : new Date();
+  var today = dateOnly(now), out = [];
+  function push(id, title, body, at) {
+    if (at > now.getTime() - 60000) out.push({ id: id, title: title, body: body, at: at });
+  }
+  /* التطعيمات: تنبيه قبل كل جرعة جاية بـ48 ساعة الساعة 9 صباحًا،
+     ولو الجرعة النهاردة/بكرة والتنبيه فات معاده يتبعت بعد دقيقة مرة واحدة */
+  readChildren().forEach(function (c, ci) {
+    var name = c.name ? "«" + c.name + "»" : "طفلك";
+    (vaccinationSchedule(c.birth, today) || []).forEach(function (v) {
+      if (v.daysFromToday < 0) return;
+      var at = notifyAt(addDays(v.date, -2), 9);
+      if (at <= now.getTime()) at = now.getTime() + 60000;
+      push("vax-" + ci + "-" + v.months + "-" + v.dateISO, "تنبيه تطعيمات",
+        "تطعيم " + name + " (" + v.label + ") " +
+        (v.daysFromToday === 0 ? "معاده النهاردة" : v.daysFromToday === 1 ? "معاده بكرة" : "بعد يومين (48 ساعة)") +
+        " — " + formatArabicDate(v.date) + ". جهّز البطاقة الصحية.", at);
+    });
+  });
+  /* الأيام الصحية العالمية الـ86: تنبيه قبلها بيومين الساعة 9 صباحًا */
+  D.worldDays.forEach(function (w, wi) {
+    for (var y = today.getFullYear(); y <= today.getFullYear() + 1; y++) {
+      var date = worldDayDateInYear(w, y);
+      if (!date || diffDays(date, today) < 0) continue;
+      var at = notifyAt(addDays(date, -2), 9);
+      if (at <= now.getTime()) at = now.getTime() + 60000;
+      push("world-" + wi + "-" + isoDate(date), "يوم صحي عالمي قرب",
+        w.name + " بعد يومين — " + formatArabicDate(date) + ".", at);
+      break;
+    }
+  });
+  /* كتلة الجسم العالية/الواطية: تذكير أسبوعي (8 مرات لقدام، وبيتجدد مع كل فتحة) */
+  var bmiSaved = readJsonKey(LAST_BMI_KEY);
+  var bmi = bmiSaved ? bmiAlert(bmiSaved, today, null) : null;
+  if (bmi) {
+    var base = parseISODate(readAlertShown().bmi) || parseISODate(bmiSaved.date) || today;
+    var first = addDays(base, 7);
+    while (notifyAt(first, 9) <= now.getTime()) first = addDays(first, 7);
+    for (var i = 0; i < 8; i++)
+      push("bmi-" + isoDate(addDays(first, i * 7)), "تنبيه كتلة الجسم", bmi.text,
+        notifyAt(addDays(first, i * 7), 9));
+  }
+  /* التبويض: تنبيه أول يوم خصوبة في الدورة الحالية واللي بعدها */
+  var ovSaved = readJsonKey(LAST_OVULATION_KEY);
+  if (ovSaved && parseISODate(ovSaved.lmp)) {
+    var cycle = Number(ovSaved.cycle) || 28, lmp = parseISODate(ovSaved.lmp), guard = 0, made = 0;
+    while (guard++ < 60 && made < 3) {
+      var win = ovulationWindow(isoDate(lmp), cycle);
+      if (!win) break;
+      if (win.fertileEnd >= today) {
+        var at2 = notifyAt(win.fertileStart, 9);
+        if (at2 <= now.getTime()) at2 = now.getTime() + 60000;
+        push("ov-" + win.ovulationISO, "تنبيه التبويض",
+          "أيام التبويض والخصوبة ممتازة الفترة دي: يوم التبويض المتوقع " +
+          formatArabicDate(win.ovulation) + "، وأيام الخصوبة الأعلى من " +
+          formatArabicDate(win.fertileStart) + " لحد " + formatArabicDate(win.fertileEnd) + ".", at2);
+        made++;
+      }
+      lmp = addDays(lmp, cycle);
+    }
+  }
+  out.sort(function (a, b) { return a.at - b.at; });
+  return out.slice(0, 140);
+}
+function syncNativeNotifications() {
+  var bridge = androidNotify();
+  if (!bridge) return 0;
+  try {
+    var list = buildScheduledNotifications(new Date());
+    bridge.schedule(JSON.stringify(list));
+    return list.length;
+  } catch (e) { return 0; }
+}
+/* أول فتحة في الـAPK: رسالة عربي واضحة قبل طلب إذن النظام،
+   والرفض ما يوقفش حاجة — التنبيهات بتفضل تظهر جوه التطبيق */
+function maybeAskNotifyPermission() {
+  var bridge = androidNotify();
+  if (!bridge || typeof document === "undefined" || !document.body) return;
+  if (bridge.permissionState() === "granted" || lsGet(NOTIFY_ASKED_KEY)) return;
+  if (document.getElementById("notify-modal")) return;
+  var wrap = document.createElement("div");
+  wrap.id = "notify-modal";
+  wrap.innerHTML =
+    '<div class="update-card" role="dialog" aria-modal="true" aria-label="تفعيل التنبيهات">' +
+    '<div class="update-head"><span class="update-refresh" aria-hidden="true">🔔</span>' +
+    "<h2>تنبيهات المثقف الصحي</h2></div>" +
+    '<p class="update-lead">هنبعتلك إشعارات على موبايلك حتى والتطبيق مقفول:</p>' +
+    '<div class="update-versions">' +
+    '<div class="update-vrow"><span>💉 تطعيم طفلك</span><b>قبلها بـ48 ساعة</b></div>' +
+    '<div class="update-vrow"><span>🌍 اليوم الصحي العالمي</span><b>قبلها بيومين</b></div>' +
+    '<div class="update-vrow"><span>⚖️ كتلة الجسم والتبويض</span><b>تذكير دوري</b></div></div>' +
+    '<p class="update-status">لو وافقت، هيظهرلك طلب إذن الإشعارات من الموبايل. ولو رفضت، التنبيهات هتظهر جوه التطبيق لما تفتحه عادي.</p>' +
+    '<button type="button" class="update-download" id="notify-yes">فعّل التنبيهات 🔔</button>' +
+    '<div class="update-actions"><button type="button" id="notify-no">مش دلوقتي</button></div></div>';
+  document.body.appendChild(wrap);
+  function close() { lsSet(NOTIFY_ASKED_KEY, "1"); if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }
+  document.getElementById("notify-no").addEventListener("click", close);
+  document.getElementById("notify-yes").addEventListener("click", function () {
+    close();
+    try { bridge.requestPermission(); } catch (e) {}
+  });
+}
+if (typeof window !== "undefined") {
+  window.__nigmNotifyPermission = function (granted) {
+    toast(granted ? "اتفعّلت التنبيهات 🔔" : "تمام، التنبيهات هتظهر جوه التطبيق لما تفتحه");
+    syncNativeNotifications();
+    if (state.view === "home") renderHome();
+  };
+}
+
 
 function calculateBMI(weightKg, heightCm) {
   weightKg = Number(weightKg); heightCm = Number(heightCm);
@@ -2372,6 +2495,7 @@ function bindVaccinesTool() {
     var arr = readChildren();
     arr.push({ name: name, birth: birth });
     if (!saveChildren(arr)) { note.textContent = "مش قادر أحفظ على الجهاز دلوقتي."; return; }
+    syncNativeNotifications();
     toast("اتحفظ، ودي مواعيد التطعيمات");
     renderCalculators(); animateView();
   });
@@ -2381,6 +2505,7 @@ function bindVaccinesTool() {
       var arr = readChildren();
       arr.splice(+this.getAttribute("data-delete-child"), 1);
       saveChildren(arr);
+      syncNativeNotifications();
       renderCalculators(); animateView();
     });
   }
@@ -2422,8 +2547,9 @@ function renderCalculators() {
   $("bmi-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var r = calculateBMI($("bmi-weight").value, $("bmi-height").value);
-    if (r) lsSet(LAST_BMI_KEY, JSON.stringify({ bmi: r.bmi, label: r.label,
+    if (r) { lsSet(LAST_BMI_KEY, JSON.stringify({ bmi: r.bmi, label: r.label,
       weight: $("bmi-weight").value, height: $("bmi-height").value, date: isoDate(new Date()) }));
+      syncNativeNotifications(); }
     $("bmi-result").innerHTML = r
       ? "<strong>كتلة جسمك " + r.bmi + " — " + esc(r.label) + "</strong><br>" + esc(r.advice)
       : "دخّل وزن وطول صحيحين.";
@@ -2441,8 +2567,9 @@ function renderCalculators() {
   $("ovulation-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var r = ovulationWindow($("ovulation-lmp").value, $("ovulation-cycle").value);
-    if (r) lsSet(LAST_OVULATION_KEY, JSON.stringify({ lmp: $("ovulation-lmp").value,
+    if (r) { lsSet(LAST_OVULATION_KEY, JSON.stringify({ lmp: $("ovulation-lmp").value,
       cycle: Number($("ovulation-cycle").value), date: isoDate(new Date()) }));
+      syncNativeNotifications(); }
     $("ovulation-result").innerHTML = r
       ? "<strong>يوم التبويض المتوقع: " + esc(formatArabicDate(r.ovulation)) + "</strong><br>" +
         "أيام الخصوبة الأعلى من " + esc(formatArabicDate(r.fertileStart)) +
@@ -4093,6 +4220,8 @@ function init() {
   var defer = (typeof window !== "undefined" && window.requestIdleCallback)
     ? function (fn, ms) { window.requestIdleCallback(fn, { timeout: ms }); }
     : function (fn, ms) { setTimeout(fn, ms); };
+  defer(function () { syncNativeNotifications(); }, 1200);
+  setTimeout(maybeAskNotifyPermission, 1400);
   defer(function () { syncOnline(true); }, 2000);
   defer(function () { checkForUpdate(); }, 3500);
   /* تجهيز فهرس مطابقة نجم في الخلفية عشان أول سؤال ما يستناش بناءه */
@@ -4147,6 +4276,8 @@ function init() {
     }
     if (el.hasAttribute("data-theme-toggle")) { toggleTheme(); renderHome(); return; }
     if (el.hasAttribute("data-notify")) {
+      var bridge = androidNotify();
+      if (bridge) { try { bridge.requestPermission(); } catch (e) {} return; }
       try {
         window.Notification.requestPermission().then(function (perm) {
           toast(perm === "granted" ? "اتفعّلت التنبيهات 🔔" : "التنبيهات هتظهر جوه التطبيق لما تفتحه");
@@ -4328,7 +4459,8 @@ if (typeof module !== "undefined" && module.exports) {
     currentTheme: currentTheme, toggleTheme: toggleTheme, applyPrefs: applyPrefs,
     worldDayDateInYear: worldDayDateInYear, upcomingWorldDayAlerts: upcomingWorldDayAlerts,
     bmiAlert: bmiAlert, ovulationAlert: ovulationAlert, collectHomeAlerts: collectHomeAlerts,
-    homeAlertsHtml: homeAlertsHtml,
+    homeAlertsHtml: homeAlertsHtml, buildScheduledNotifications: buildScheduledNotifications,
+    syncNativeNotifications: syncNativeNotifications, maybeAskNotifyPermission: maybeAskNotifyPermission,
     APP_VERSION: APP_VERSION, isNewerVersion: isNewerVersion, checkForUpdate: checkForUpdate,
     showUpdateModal: showUpdateModal, startUpdateDownload: startUpdateDownload };
 }
