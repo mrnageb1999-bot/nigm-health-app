@@ -734,6 +734,7 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
   padding:7px 16px;font-weight:800;font-size:15px;
 }
 .tool-chip:active{transform:scale(.97)}
+.notify-chip{background:#f5b301;color:#0a1e5e;border-color:#d99a00;font-weight:800}
 .tool-chip:disabled{opacity:.4;cursor:default}
 .font-tools{display:inline-flex;gap:6px}
 .topic-card-wrap,.fav-card,.rumor-card,.detail-card{position:relative}

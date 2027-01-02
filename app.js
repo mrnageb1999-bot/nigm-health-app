@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "47.0";
+var APP_VERSION = "48.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -1916,10 +1916,10 @@ function homeToolsHtml() {
   var idx = fontLevelIndex(), dark = currentTheme() === "dark";
   var notify = "";
   if (androidNotify() && androidNotify().permissionState() !== "granted")
-    notify = '<button type="button" class="tool-chip" data-notify>🔔 فعّل التنبيهات</button>';
-  else if (typeof window !== "undefined" && "Notification" in window &&
-      window.Notification && window.Notification.permission === "default")
-    notify = '<button type="button" class="tool-chip" data-notify>🔔 فعّل التنبيهات</button>';
+    notify = '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>';
+  else if (!androidNotify() && typeof window !== "undefined" && "Notification" in window &&
+      window.Notification && window.Notification.permission !== "granted")
+    notify = '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>';
   return '<div class="home-tools" role="group" aria-label="المفضلة وحجم الخط والوضع الليلي">' +
     '<button type="button" class="tool-chip" data-nav="favorites">★ المفضلة</button>' +
     '<span class="font-tools" role="group" aria-label="حجم الخط">' +
@@ -2368,7 +2368,11 @@ function syncNativeNotifications() {
 function maybeAskNotifyPermission() {
   var bridge = androidNotify();
   if (!bridge || typeof document === "undefined" || !document.body) return;
-  if (bridge.permissionState() === "granted" || lsGet(NOTIFY_ASKED_KEY)) return;
+  var permState = bridge.permissionState();
+  /* لو الإذن ممنوح أصلًا (أندرويد أقل من 13 الإشعارات شغالة من غير
+     طلب إذن) نعرّفه مرة واحدة ونبعت تجريبي؛ ولو مش ممنوح الرسالة
+     تظهر كل فتحة لحد ما يوافق، وزرار الواجهة ثابت كمان */
+  if (permState === "granted" && lsGet(NOTIFY_ASKED_KEY)) return;
   if (document.getElementById("notify-modal")) return;
   var wrap = document.createElement("div");
   wrap.id = "notify-modal";
@@ -2376,20 +2380,29 @@ function maybeAskNotifyPermission() {
     '<div class="update-card" role="dialog" aria-modal="true" aria-label="تفعيل التنبيهات">' +
     '<div class="update-head"><span class="update-refresh" aria-hidden="true">🔔</span>' +
     "<h2>تنبيهات المثقف الصحي</h2></div>" +
-    '<p class="update-lead">هنبعتلك إشعارات على موبايلك حتى والتطبيق مقفول:</p>' +
+    '<p class="update-lead">' + (permState === "granted"
+      ? "التنبيهات مفعّلة على موبايلك أصلًا، وهنبعتلك إشعارات حتى والتطبيق مقفول:"
+      : "هنبعتلك إشعارات على موبايلك حتى والتطبيق مقفول:") + '</p>' +
     '<div class="update-versions">' +
     '<div class="update-vrow"><span>💉 تطعيم طفلك</span><b>قبلها بـ48 ساعة</b></div>' +
     '<div class="update-vrow"><span>🌍 اليوم الصحي العالمي</span><b>قبلها بيومين</b></div>' +
     '<div class="update-vrow"><span>⚖️ كتلة الجسم والتبويض</span><b>تذكير دوري</b></div></div>' +
-    '<p class="update-status">لو وافقت، هيظهرلك طلب إذن الإشعارات من الموبايل. ولو رفضت، التنبيهات هتظهر جوه التطبيق لما تفتحه عادي.</p>' +
-    '<button type="button" class="update-download" id="notify-yes">فعّل التنبيهات 🔔</button>' +
-    '<div class="update-actions"><button type="button" id="notify-no">مش دلوقتي</button></div></div>';
+    '<p class="update-status">' + (permState === "granted"
+      ? "موبايلك مش محتاج طلب إذن، دوس تحت وهنبعتلك إشعار تجريبي تتأكد بيه."
+      : "لو وافقت، هيظهرلك طلب إذن الإشعارات من الموبايل، ولو الإشعارات مقفولة من الإعدادات هنفتحلك إعداداتها. ولو رفضت، التنبيهات هتظهر جوه التطبيق لما تفتحه عادي.") + '</p>' +
+    '<button type="button" class="update-download" id="notify-yes">' +
+    (permState === "granted" ? "ابعت إشعار تجريبي 🔔" : "فعّل التنبيهات 🔔") + '</button>' +
+    '<div class="update-actions"><button type="button" id="notify-no">' +
+    (permState === "granted" ? "تمام" : "مش دلوقتي") + '</button></div></div>';
   document.body.appendChild(wrap);
   function close() { lsSet(NOTIFY_ASKED_KEY, "1"); if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }
   document.getElementById("notify-no").addEventListener("click", close);
   document.getElementById("notify-yes").addEventListener("click", function () {
     close();
-    try { bridge.requestPermission(); } catch (e) {}
+    try {
+      if (permState === "granted" && bridge.sendTest) bridge.sendTest();
+      else bridge.requestPermission();
+    } catch (e) {}
   });
 }
 if (typeof window !== "undefined") {
@@ -4230,7 +4243,10 @@ function init() {
     window.addEventListener("online", function () { syncOnline(true); checkForUpdate(); });
     /* الرجوع للتطبيق من الخلفية: حدّث لو عدى وقت على آخر مزامنة */
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) syncOnline();
+      if (!document.hidden) {
+        syncOnline(); syncNativeNotifications();
+        if (state.view === "home") renderHome();
+      }
     });
   }
   /* شاشة الدخلة */
@@ -4278,6 +4294,10 @@ function init() {
     if (el.hasAttribute("data-notify")) {
       var bridge = androidNotify();
       if (bridge) { try { bridge.requestPermission(); } catch (e) {} return; }
+      if (window.Notification && window.Notification.permission === "denied") {
+        toast("الإشعارات مقفولة من إعدادات المتصفح، فعّلها من هناك");
+        return;
+      }
       try {
         window.Notification.requestPermission().then(function (perm) {
           toast(perm === "granted" ? "اتفعّلت التنبيهات 🔔" : "التنبيهات هتظهر جوه التطبيق لما تفتحه");
