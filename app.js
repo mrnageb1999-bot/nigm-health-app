@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "44.0";
+var APP_VERSION = "45.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -1851,6 +1851,103 @@ function backHomeBtn() {
   return '<button type="button" class="back-home" data-nav="home" aria-label="رجوع للصفحة الرئيسية">→ رجوع للصفحة الرئيسية</button>';
 }
 
+/* ================= المفضلة وحجم الخط والوضع الليلي =================
+   كلها بتتحفظ على الجهاز بس في localStorage، من غير تسجيل. */
+var FAVORITES_KEY = "mithaqaf_favorites_v1";
+var FONT_KEY = "mithaqaf_font_scale_v1";
+var THEME_KEY = "mithaqaf_theme_v1";
+var FONT_LEVELS = [0.95, 1, 1.12, 1.25];
+function lsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function lsSet(key, val) { try { localStorage.setItem(key, val); return true; } catch (e) { return false; } }
+function readFavorites() {
+  try {
+    var arr = JSON.parse(lsGet(FAVORITES_KEY) || "[]");
+    return Array.isArray(arr) ? arr.filter(function (f) {
+      return f && f.kind && f.id && f.title;
+    }) : [];
+  } catch (e) { return []; }
+}
+function isFavorite(kind, id) {
+  return readFavorites().some(function (f) { return f.kind === kind && f.id === id; });
+}
+function toggleFavorite(kind, id, title, sub) {
+  var arr = readFavorites();
+  var i = -1;
+  arr.forEach(function (f, idx) { if (f.kind === kind && f.id === id) i = idx; });
+  if (i >= 0) arr.splice(i, 1);
+  else arr.unshift({ kind: kind, id: id, title: title, sub: sub || "" });
+  lsSet(FAVORITES_KEY, JSON.stringify(arr));
+  return i < 0;
+}
+function favBtnHtml(kind, id, title, sub) {
+  var on = isFavorite(kind, id);
+  return '<button type="button" class="fav-btn' + (on ? " on" : "") + '" data-fav="' + esc(kind) +
+    '" data-fav-id="' + esc(id) + '" data-fav-title="' + esc(title) + '" data-fav-sub="' + esc(sub || "") +
+    '" aria-pressed="' + (on ? "true" : "false") + '" aria-label="' +
+    (on ? "شيل من المفضلة" : "احفظ في المفضلة") + '" title="' +
+    (on ? "في المفضلة" : "احفظ في المفضلة") + '">' + (on ? "★" : "☆") + "</button>";
+}
+function fontLevelIndex() {
+  var v = parseFloat(lsGet(FONT_KEY));
+  var i = FONT_LEVELS.indexOf(v);
+  return i >= 0 ? i : 1;
+}
+function currentTheme() { return lsGet(THEME_KEY) === "dark" ? "dark" : "light"; }
+function applyPrefs() {
+  if (typeof document === "undefined" || !document.documentElement) return;
+  document.documentElement.setAttribute("data-theme", currentTheme());
+  document.documentElement.style.setProperty("--font-scale", String(FONT_LEVELS[fontLevelIndex()]));
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", currentTheme() === "dark" ? "#0b1226" : "#0a1e5e");
+}
+function setFontLevel(idx) {
+  idx = Math.max(0, Math.min(FONT_LEVELS.length - 1, idx));
+  lsSet(FONT_KEY, String(FONT_LEVELS[idx]));
+  applyPrefs();
+  return FONT_LEVELS[idx];
+}
+function toggleTheme() {
+  var next = currentTheme() === "dark" ? "light" : "dark";
+  lsSet(THEME_KEY, next);
+  applyPrefs();
+  return next;
+}
+function homeToolsHtml() {
+  var idx = fontLevelIndex(), dark = currentTheme() === "dark";
+  var notify = "";
+  if (typeof window !== "undefined" && "Notification" in window &&
+      window.Notification && window.Notification.permission === "default")
+    notify = '<button type="button" class="tool-chip" data-notify>🔔 فعّل التنبيهات</button>';
+  return '<div class="home-tools" role="group" aria-label="المفضلة وحجم الخط والوضع الليلي">' +
+    '<button type="button" class="tool-chip" data-nav="favorites">★ المفضلة</button>' +
+    '<span class="font-tools" role="group" aria-label="حجم الخط">' +
+    '<button type="button" class="tool-chip" data-font="-1" aria-label="صغّر الخط"' +
+    (idx === 0 ? " disabled" : "") + '>A−</button>' +
+    '<button type="button" class="tool-chip" data-font="1" aria-label="كبّر الخط"' +
+    (idx === FONT_LEVELS.length - 1 ? " disabled" : "") + '>A+</button></span>' +
+    '<button type="button" class="tool-chip" data-theme-toggle aria-pressed="' + (dark ? "true" : "false") + '">' +
+    (dark ? "☀️ نهاري" : "🌙 ليلي") + "</button>" + notify + "</div>";
+}
+function renderFavorites() {
+  var favs = readFavorites();
+  var html = backHomeBtn() + '<h2 class="page-title">★ المفضلة</h2>';
+  if (!favs.length) {
+    html += '<div class="empty-note">لسه مفيش حاجة محفوظة. دوس على النجمة ☆ على أي موضوع أو مقال أو شائعة وهتلاقيها هنا.</div>';
+  } else {
+    html += favs.map(function (f) {
+      var kindLabel = f.kind === "topic" ? "موضوع صحي" : f.kind === "article" ? "مقال" : "شائعة";
+      return '<div class="card fav-card">' + favBtnHtml(f.kind, f.id, f.title, f.sub) +
+        '<button type="button" class="fav-open" data-fav-open="' + esc(f.kind) +
+        '" data-fav-open-id="' + esc(f.id) + '"><span class="badge">' + kindLabel + "</span>" +
+        "<h3>" + esc(f.title) + "</h3>" +
+        (f.sub ? '<p class="muted">' + esc(f.sub) + "</p>" : "") +
+        '<span class="open-link">افتح ←</span></button></div>';
+    }).join("");
+  }
+  html += "<br>" + backHomeBtn();
+  $("view").innerHTML = html;
+}
+
 /* ================= خدمات إضافية: تطعيمات، رسالة يومية، حاسبات ================= */
 var AR_MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
 var AR_WEEKDAYS = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
@@ -1999,15 +2096,189 @@ function bindDailyMessage() {
     } else copyText(text, shareBtn, "اتنسخت الرسالة، الصقها في أي مكان");
   });
 }
-function homeVaccinationAlertsHtml() {
-  var alerts = readChildren().map(function (c) { return vaccinationAlert(c, new Date()); })
-    .filter(Boolean);
-  if (!alerts.length) return "";
-  return alerts.map(function (a) {
-    return '<button type="button" class="vax-alert ' + a.kind + '" data-nav="calculators">' +
-      "<strong>تنبيه تطعيمات:</strong> " + esc(a.text) + "</button>";
-  }).join("");
+
+/* ================= تنبيهات جوه التطبيق عند الفتح =================
+   تطعيم قرب (48 ساعة) + يوم صحي عالمي بعد يومين + كتلة جسم
+   عالية/واطية كل فترة + أيام تبويض/خصوبة ممتازة الفترة دي.
+   التنبيه والتطبيق مقفول محتاج Google Play، فالأساس هنا التنبيه
+   جوه التطبيق، ولو الجهاز سمح بإذن إشعارات بنبعت إشعار كمان. */
+var LAST_BMI_KEY = "mithaqaf_last_bmi_v1";
+var LAST_OVULATION_KEY = "mithaqaf_last_ovulation_v1";
+var ALERT_SHOWN_KEY = "mithaqaf_alert_shown_v1";
+function readJsonKey(key) {
+  try { return JSON.parse(lsGet(key) || "null"); } catch (e) { return null; }
 }
+function readAlertShown() {
+  var o = readJsonKey(ALERT_SHOWN_KEY);
+  return (o && typeof o === "object") ? o : {};
+}
+function markAlertShown(key, value) {
+  var o = readAlertShown(); o[key] = value;
+  lsSet(ALERT_SHOWN_KEY, JSON.stringify(o));
+}
+/* تاريخ اليوم الصحي العالمي في سنة معينة من نص التاريخ العربي */
+var AR_WEEKDAY_NUM = { "الأحد": 0, "أحد": 0, "الاثنين": 1, "اثنين": 1,
+  "الثلاثاء": 2, "ثلاثاء": 2, "الأربعاء": 3, "أربعاء": 3,
+  "الخميس": 4, "خميس": 4, "الجمعة": 5, "جمعة": 5, "السبت": 6, "سبت": 6 };
+function nthWeekdayOfMonth(year, month, weekday, n) {
+  var d = new Date(year, month, 1);
+  var delta = (weekday - d.getDay() + 7) % 7;
+  return new Date(year, month, 1 + delta + (n - 1) * 7);
+}
+function lastWeekdayOfMonth(year, month, weekday) {
+  var d = new Date(year, month + 1, 0);
+  var delta = (d.getDay() - weekday + 7) % 7;
+  return new Date(year, month, d.getDate() - delta);
+}
+function worldDayDateInYear(w, year) {
+  var text = String((w && w.date) || "").trim();
+  var month = AR_MONTHS.indexOf(w && w.month);
+  if (month < 0) {
+    for (var i = 0; i < AR_MONTHS.length; i++)
+      if (text.indexOf(AR_MONTHS[i]) !== -1) { month = i; break; }
+  }
+  if (month < 0) return null;
+  var num = text.match(/^(\d{1,2})/);
+  if (num) return new Date(year, month, +num[1]);
+  var ord = { "أول": 1, "ثاني": 2, "ثالث": 3, "رابع": 4 };
+  var parts = text.split(/\s+/);
+  if (parts[0] === "آخر" && parts[1] === "يوم")
+    return new Date(year, month + 1, 0);
+  if (parts[0] === "آخر" && AR_WEEKDAY_NUM[parts[1]] !== undefined)
+    return lastWeekdayOfMonth(year, month, AR_WEEKDAY_NUM[parts[1]]);
+  if (ord[parts[0]] && AR_WEEKDAY_NUM[parts[1]] !== undefined)
+    return nthWeekdayOfMonth(year, month, AR_WEEKDAY_NUM[parts[1]], ord[parts[0]]);
+  if (text.indexOf("منتصف") !== -1 && AR_WEEKDAY_NUM[parts[0]] !== undefined) {
+    var mid = new Date(year, month, 15), best = null;
+    for (var d = 1; d <= 28; d++) {
+      var cand = new Date(year, month, d);
+      if (cand.getDay() === AR_WEEKDAY_NUM[parts[0]] &&
+          (!best || Math.abs(cand - mid) < Math.abs(best - mid))) best = cand;
+    }
+    return best;
+  }
+  if (text.indexOf("الأسبوع الأخير") !== -1) {
+    var last = new Date(year, month + 1, 0);
+    return addDays(last, -6);
+  }
+  /* أسبوع/شهر/خلال الشهر: التنبيه قبل بداية الشهر */
+  return new Date(year, month, 1);
+}
+function upcomingWorldDayAlerts(todayInput) {
+  var today = todayInput ? dateOnly(todayInput) : dateOnly(new Date());
+  var out = [];
+  D.worldDays.forEach(function (w) {
+    [today.getFullYear(), today.getFullYear() + 1].forEach(function (year) {
+      var date = worldDayDateInYear(w, year);
+      if (!date) return;
+      var days = diffDays(date, today);
+      if (days >= 0 && days <= 2)
+        out.push({ name: w.name, date: date, days: days,
+          text: w.name + " " + (days === 0 ? "النهاردة" : days === 1 ? "بكرة" : "بعد يومين") +
+            " — " + formatArabicDate(date) + "." });
+    });
+  });
+  return out;
+}
+function bmiAlert(saved, todayInput, lastShownISO) {
+  if (!saved || !(saved.bmi > 0)) return null;
+  if (saved.bmi >= 18.5 && saved.bmi < 25) return null;
+  var today = todayInput ? dateOnly(todayInput) : dateOnly(new Date());
+  var shown = parseISODate(lastShownISO);
+  if (shown && diffDays(today, shown) < 7) return null;
+  var high = saved.bmi >= 25;
+  return { kind: "bmi", text: "آخر مؤشر كتلة جسم حسبته كان " + saved.bmi +
+    " (" + (saved.label || (high ? "أعلى من الطبيعي" : "أقل من الطبيعي")) + "). " +
+    (high ? "تقليل السكريات والمشروبات الغازية وزيادة المشي بيفرقوا كتير، ولو الرقم عالي أو بيزيد راجع دكتور."
+          : "لو النزول مش مقصود أو مستمر، الأفضل تراجع دكتور.") };
+}
+function ovulationAlert(saved, todayInput) {
+  if (!saved || !parseISODate(saved.lmp)) return null;
+  var cycle = Number(saved.cycle) || 28;
+  var today = todayInput ? dateOnly(todayInput) : dateOnly(new Date());
+  var lmp = parseISODate(saved.lmp);
+  /* نمشي بالدورات لقدام لحد ما نوصل للدورة الحالية */
+  var guard = 0;
+  while (guard++ < 60) {
+    var win = ovulationWindow(isoDate(lmp), cycle);
+    if (!win) return null;
+    if (today <= win.fertileEnd) {
+      if (today >= win.fertileStart)
+        return { kind: "ovulation", ovulationISO: win.ovulationISO,
+          text: "أيام التبويض والخصوبة ممتازة الفترة دي: يوم التبويض المتوقع " +
+            formatArabicDate(win.ovulation) + "، وأيام الخصوبة الأعلى من " +
+            formatArabicDate(win.fertileStart) + " لحد " + formatArabicDate(win.fertileEnd) + "." };
+      return null;
+    }
+    lmp = addDays(lmp, cycle);
+  }
+  return null;
+}
+function collectHomeAlerts(todayInput) {
+  var today = todayInput ? dateOnly(todayInput) : dateOnly(new Date());
+  var alerts = [];
+  readChildren().forEach(function (c) {
+    var next = nextVaccination(c.birth, today);
+    var name = c.name ? "«" + c.name + "»" : "طفلك";
+    if (next && next.daysFromToday <= 2) {
+      alerts.push({ kind: "vaccine", nav: "calculators",
+        text: "تطعيم " + name + " (" + next.label + ") " +
+          (next.daysFromToday === 0 ? "معاده النهاردة" :
+           next.daysFromToday === 1 ? "معاده بكرة (بعد 24 ساعة)" : "بعد يومين (48 ساعة)") +
+          " — " + formatArabicDate(next.date) + ". جهّز البطاقة الصحية." });
+    } else {
+      var overdue = latestOverdueVaccination(c.birth, today);
+      if (overdue && overdue.daysFromToday >= -30)
+        alerts.push({ kind: "vaccine-overdue", nav: "calculators",
+          text: "معاد تطعيم " + name + " (" + overdue.label + ") فات من " +
+            Math.abs(overdue.daysFromToday) + " يوم — لو لسه ما أخدهوش، روح الوحدة الصحية بالبطاقة الصحية." });
+    }
+  });
+  upcomingWorldDayAlerts(today).forEach(function (w) {
+    alerts.push({ kind: "world-day", nav: "topics", text: w.text });
+  });
+  var shown = readAlertShown();
+  var bmi = bmiAlert(readJsonKey(LAST_BMI_KEY), today, shown.bmi);
+  if (bmi) alerts.push({ kind: "bmi", nav: "calculators", text: bmi.text });
+  var ov = ovulationAlert(readJsonKey(LAST_OVULATION_KEY), today);
+  if (ov && shown.ovulation !== ov.ovulationISO)
+    alerts.push({ kind: "ovulation", nav: "calculators", text: ov.text, ovulationISO: ov.ovulationISO });
+  return alerts;
+}
+function maybeNotify(alerts) {
+  try {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    if (!window.Notification || window.Notification.permission !== "granted") return;
+    var todayISO = isoDate(new Date());
+    var shown = readAlertShown();
+    alerts.forEach(function (a) {
+      var key = "notif:" + a.kind + ":" + a.text;
+      if (shown[key] === todayISO) return;
+      new window.Notification("المثقف الصحي", { body: a.text });
+      markAlertShown(key, todayISO);
+    });
+  } catch (e) {}
+}
+function homeAlertsHtml() {
+  var alerts = collectHomeAlerts(new Date());
+  if (!alerts.length) return "";
+  var labels = { "vaccine": "تنبيه تطعيمات:", "vaccine-overdue": "تنبيه تطعيمات:",
+    "world-day": "يوم صحي عالمي قرب:", "bmi": "تنبيه كتلة الجسم:", "ovulation": "تنبيه التبويض:" };
+  var html = alerts.map(function (a) {
+    return '<button type="button" class="vax-alert app-alert ' + a.kind + '" data-nav="' + a.nav + '">' +
+      "<strong>" + (labels[a.kind] || "تنبيه:") + "</strong> " + esc(a.text) + "</button>";
+  }).join("");
+  /* تحذير كتلة الجسم كل أسبوع، وتنبيه التبويض مرة في الدورة */
+  if (alerts.some(function (a) { return a.kind === "bmi"; }))
+    markAlertShown("bmi", isoDate(new Date()));
+  alerts.forEach(function (a) {
+    if (a.kind === "ovulation" && a.ovulationISO) markAlertShown("ovulation", a.ovulationISO);
+  });
+  maybeNotify(alerts);
+  return html;
+}
+function homeVaccinationAlertsHtml() { return homeAlertsHtml(); }
+
 function calculateBMI(weightKg, heightCm) {
   weightKg = Number(weightKg); heightCm = Number(heightCm);
   if (!(weightKg >= 20 && weightKg <= 400) || !(heightCm >= 80 && heightCm <= 250)) return null;
@@ -2143,9 +2414,17 @@ function renderCalculators() {
     '<button type="submit" class="copy-btn tool-submit">احسب أيام التبويض</button>' +
     '<div id="ovulation-result" class="tool-result" aria-live="polite"></div></form>' +
     '<p class="tool-disclaimer">النتائج تقديرية: كتلة الجسم مش بتميز العضلات من الدهون، ومعاد الولادة والتبويض بيختلفوا حسب انتظام الدورة وحالة كل واحدة. المتابعة مع الدكتور هي الأساس.</p>';
+  var savedBmi = readJsonKey(LAST_BMI_KEY);
+  if (savedBmi && savedBmi.weight) $("bmi-weight").value = savedBmi.weight;
+  if (savedBmi && savedBmi.height) $("bmi-height").value = savedBmi.height;
+  var savedOv = readJsonKey(LAST_OVULATION_KEY);
+  if (savedOv && savedOv.lmp) $("ovulation-lmp").value = savedOv.lmp;
+  if (savedOv && savedOv.cycle) $("ovulation-cycle").value = savedOv.cycle;
   $("bmi-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var r = calculateBMI($("bmi-weight").value, $("bmi-height").value);
+    if (r) lsSet(LAST_BMI_KEY, JSON.stringify({ bmi: r.bmi, label: r.label,
+      weight: $("bmi-weight").value, height: $("bmi-height").value, date: isoDate(new Date()) }));
     $("bmi-result").innerHTML = r
       ? "<strong>كتلة جسمك " + r.bmi + " — " + esc(r.label) + "</strong><br>" + esc(r.advice)
       : "دخّل وزن وطول صحيحين.";
@@ -2163,6 +2442,8 @@ function renderCalculators() {
   $("ovulation-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var r = ovulationWindow($("ovulation-lmp").value, $("ovulation-cycle").value);
+    if (r) lsSet(LAST_OVULATION_KEY, JSON.stringify({ lmp: $("ovulation-lmp").value,
+      cycle: Number($("ovulation-cycle").value), date: isoDate(new Date()) }));
     $("ovulation-result").innerHTML = r
       ? "<strong>يوم التبويض المتوقع: " + esc(formatArabicDate(r.ovulation)) + "</strong><br>" +
         "أيام الخصوبة الأعلى من " + esc(formatArabicDate(r.fertileStart)) +
@@ -2178,7 +2459,8 @@ function renderHome() {
   $("view").innerHTML =
     '<div class="brand"><img src="assets/nigm-logo.jpg" alt="لوجو المثقف الصحي">' +
     '<div class="brand-name">المثقف الصحي</div></div>' +
-    homeVaccinationAlertsHtml() +
+    homeToolsHtml() +
+    homeAlertsHtml() +
     '<div class="tiles" role="group" aria-label="' + esc(h.tilesGroupLabel) + '">' +
     '<button type="button" class="tile topics" data-nav="topics"><span class="tile-num">١</span>' +
     "<h3>" + esc(h.topicsTile.title) + "</h3><p>" + esc(h.topicsTile.description) + "</p>" +
@@ -2208,9 +2490,11 @@ function renderHome() {
 /* ---------- الموضوعات ---------- */
 function sectionCards(s) { return D.topics.filter(function (t) { return t.cat === s.title; }); }
 function topicCardBtn(t, idx) {
-  return '<button type="button" class="card topic-card-btn" data-topic="' + idx + '">' +
+  return '<div class="card topic-card-wrap">' +
+    favBtnHtml("topic", t.title, t.title, t.short) +
+    '<button type="button" class="topic-card-btn" data-topic="' + idx + '">' +
     "<h3>" + esc(t.title) + "</h3><p class=\"muted\">" + esc(t.short) + "</p>" +
-    '<span class="open-link">اقرأ الموضوع والمصدر ←</span></button>';
+    '<span class="open-link">اقرأ الموضوع والمصدر ←</span></button></div>';
 }
 
 /* ---------- أيقونة بحث القسم (كتابة وصوت) ---------- */
@@ -2304,7 +2588,8 @@ function renderTopics() {
     var careLabel = t.cat === "إزاي تعمل ندوة؟" ? (d.careLabelSeminar || "خلي بالك")
       : t.cat === "مبادرات رئاسية وحملات توعوية" ? d.careLabelInitiatives : d.careLabelDefault;
     html += '<br><button type="button" class="back-level" data-topics-back>→ رجوع</button>' +
-      '<article class="card"><span class="badge">' + esc(MAIN_SHORT[t.cat] || t.cat) + " ← " + esc(t.sub) + "</span>" +
+      '<article class="card detail-card">' + favBtnHtml("topic", t.title, t.title, t.short) +
+      '<span class="badge">' + esc(MAIN_SHORT[t.cat] || t.cat) + " ← " + esc(t.sub) + "</span>" +
       '<h2 class="page-title">' + esc(t.title) + '</h2><p class="muted">' + esc(t.short) + "</p>" +
       (topicAudioId(t)
         ? '<div class="msg-actions article-actions">' +
@@ -2502,7 +2787,8 @@ function renderRumors() {
   html += list.map(function (r) {
     var v = D.verdicts[r.verdict] || {};
     var open = st.openId === r.id;
-    return '<article class="card rumor-card"><span class="badge">' + esc(r.cat) + '</span> ' +
+    return '<article class="card rumor-card">' + favBtnHtml("rumor", r.id, r.rumor, r.short) +
+      '<span class="badge">' + esc(r.cat) + '</span> ' +
       '<span class="verdict ' + esc(r.verdict) + '">' + (v.icon || "") + esc(r.verdictLabel) + "</span>" +
       '<p class="rumor-text">«' + esc(r.rumor) + "»</p><p class=\"muted\">" + esc(r.short) + "</p>" +
       (open
@@ -2645,7 +2931,8 @@ function renderNews() {
     var a = ARTICLES.filter(function (x) { return x.id === st.articleId; })[0];
     if (a) {
       html += '<br><button type="button" class="back-level" data-news-back>→ رجوع للأخبار والمقالات</button>' +
-        '<article class="card article-card"><span class="badge">' + esc(a.cat) + "</span>" +
+        '<article class="card article-card detail-card">' + favBtnHtml("article", a.id, a.title, a.summary) +
+        '<span class="badge">' + esc(a.cat) + "</span>" +
         '<h2 class="page-title">' + esc(a.title) + '</h2><p class="muted">' + esc(a.summary) + "</p>" +
         '<div class="msg-actions article-actions">' +
         '<button type="button" class="action-btn speak-btn" data-article-speak data-speak-label="اسمع المقال" aria-pressed="false" aria-label="اسمع المقال بالصوت">' +
@@ -2703,9 +2990,10 @@ function renderNews() {
   });
   html += '<h3 class="page-title news-head">مقالات توعية من المثقف الصحي</h3>';
   html += arts.length ? arts.map(function (a) {
-    return '<button type="button" class="card topic-card-btn article-btn" data-article="' + esc(a.id) + '">' +
+    return '<div class="card topic-card-wrap">' + favBtnHtml("article", a.id, a.title, a.summary) +
+      '<button type="button" class="topic-card-btn article-btn" data-article="' + esc(a.id) + '">' +
       '<span class="badge">' + esc(a.cat) + "</span><h3>" + esc(a.title) + "</h3>" +
-      '<p class="muted">' + esc(a.summary) + '</p><span class="open-link">اقرأ المقال ←</span></button>';
+      '<p class="muted">' + esc(a.summary) + '</p><span class="open-link">اقرأ المقال ←</span></button></div>';
   }).join("") : '<div class="empty-note">مفيش مقال مطابق لبحثك.</div>';
   html += "<br>" + backHomeBtn();
   $("view").innerHTML = html;
@@ -2771,6 +3059,7 @@ function render() {
   else if (state.view === "news") renderNews();
   else if (state.view === "vaccines") renderVaccines();
   else if (state.view === "calculators") renderCalculators();
+  else if (state.view === "favorites") renderFavorites();
   else renderHome();
   animateView();
   window.scrollTo(0, 0);
@@ -3800,6 +4089,7 @@ function closeChat() {
 
 /* ================= الأحداث والتهيئة ================= */
 function init() {
+  applyPrefs();
   renderHome();
   /* المزامنة وفحص التحديث بعد أول عرض وفي وقت فراغ المتصفح،
      عشان ما ينافسوش فتح التطبيق على المعالج والشبكة */
@@ -3832,9 +4122,42 @@ function init() {
   splash.addEventListener("keydown", hideSplash);
 
   document.addEventListener("click", function (ev) {
-    var el = ev.target.closest ? ev.target.closest("[data-nav],[data-section],[data-sub],[data-topic],[data-month],[data-cat],[data-rumor-toggle],[data-topics-back],[data-open-campaign],[data-week],[data-copy-topic],[data-copy-rumor],[data-copy-camp],[data-ask-nigm],[data-suggest-q],[data-article],[data-news-back]") : null;
+    var el = ev.target.closest ? ev.target.closest("[data-fav],[data-fav-open],[data-font],[data-theme-toggle],[data-notify],[data-nav],[data-section],[data-sub],[data-topic],[data-month],[data-cat],[data-rumor-toggle],[data-topics-back],[data-open-campaign],[data-week],[data-copy-topic],[data-copy-rumor],[data-copy-camp],[data-ask-nigm],[data-suggest-q],[data-article],[data-news-back]") : null;
     if (!el) return;
     var st = state.topics;
+    if (el.hasAttribute("data-fav")) {
+      var added = toggleFavorite(el.getAttribute("data-fav"), el.getAttribute("data-fav-id"),
+        el.getAttribute("data-fav-title"), el.getAttribute("data-fav-sub"));
+      toast(added ? "اتحفظ في المفضلة ★" : "اتشال من المفضلة");
+      render(); return;
+    }
+    if (el.hasAttribute("data-fav-open")) {
+      var fkind = el.getAttribute("data-fav-open"), fid = el.getAttribute("data-fav-open-id");
+      if (fkind === "topic") {
+        var ft = D.topics.filter(function (t) { return t.title === fid; })[0];
+        if (ft) { state.view = "topics"; st.card = ft; st.prevLevel = "sections"; st.level = "card"; render(); }
+      } else if (fkind === "article") {
+        state.view = "news"; state.news.articleId = fid; render();
+      } else if (fkind === "rumor") {
+        state.view = "rumors"; state.rumors.cat = "الكل"; state.rumors.query = "";
+        state.rumors.openId = fid; render();
+      }
+      return;
+    }
+    if (el.hasAttribute("data-font")) {
+      setFontLevel(fontLevelIndex() + (+el.getAttribute("data-font")));
+      renderHome(); return;
+    }
+    if (el.hasAttribute("data-theme-toggle")) { toggleTheme(); renderHome(); return; }
+    if (el.hasAttribute("data-notify")) {
+      try {
+        window.Notification.requestPermission().then(function (perm) {
+          toast(perm === "granted" ? "اتفعّلت التنبيهات 🔔" : "التنبيهات هتظهر جوه التطبيق لما تفتحه");
+          renderHome();
+        });
+      } catch (e) { toast("التنبيهات هتظهر جوه التطبيق لما تفتحه"); }
+      return;
+    }
     if (el.hasAttribute("data-nav")) { go(el.getAttribute("data-nav")); return; }
     if (el.hasAttribute("data-article")) {
       state.news.articleId = el.getAttribute("data-article");
@@ -4002,6 +4325,13 @@ if (typeof module !== "undefined" && module.exports) {
     buildAnswerImage: buildAnswerImage, shareAnswerImage: shareAnswerImage,
     formatArabicDate: formatArabicDate, addMonthsClamped: addMonthsClamped,
     seminarTopicReply: seminarTopicReply, seminarTopicPhrase: seminarTopicPhrase,
+    readFavorites: readFavorites, toggleFavorite: toggleFavorite, isFavorite: isFavorite,
+    favBtnHtml: favBtnHtml, renderFavorites: renderFavorites, homeToolsHtml: homeToolsHtml,
+    FONT_LEVELS: FONT_LEVELS, fontLevelIndex: fontLevelIndex, setFontLevel: setFontLevel,
+    currentTheme: currentTheme, toggleTheme: toggleTheme, applyPrefs: applyPrefs,
+    worldDayDateInYear: worldDayDateInYear, upcomingWorldDayAlerts: upcomingWorldDayAlerts,
+    bmiAlert: bmiAlert, ovulationAlert: ovulationAlert, collectHomeAlerts: collectHomeAlerts,
+    homeAlertsHtml: homeAlertsHtml,
     APP_VERSION: APP_VERSION, isNewerVersion: isNewerVersion, checkForUpdate: checkForUpdate,
     showUpdateModal: showUpdateModal, startUpdateDownload: startUpdateDownload };
 }

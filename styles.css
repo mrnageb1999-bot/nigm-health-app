@@ -725,3 +725,101 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
 }
 .update-install,.update-retry{background:var(--gold2);color:var(--navy);border:0}
 .update-progress-back{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6)}
+
+/* ---------- المفضلة وحجم الخط والوضع الليلي والتنبيهات ---------- */
+#view,#chat{zoom:var(--font-scale,1)}
+.home-tools{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 14px}
+.tool-chip{
+  background:#fff;border:1.5px solid var(--blue);color:var(--blue);border-radius:999px;
+  padding:7px 16px;font-weight:800;font-size:15px;
+}
+.tool-chip:active{transform:scale(.97)}
+.tool-chip:disabled{opacity:.4;cursor:default}
+.font-tools{display:inline-flex;gap:6px}
+.topic-card-wrap,.fav-card,.rumor-card,.detail-card{position:relative}
+.topic-card-wrap{padding:0;overflow:hidden}
+.topic-card-wrap .topic-card-btn{
+  width:100%;text-align:right;background:transparent;border:0;padding:18px;
+  padding-inline-end:52px;color:inherit;
+}
+.fav-card{padding:0;overflow:hidden}
+.fav-open{
+  width:100%;text-align:right;background:transparent;border:0;padding:18px;
+  padding-inline-end:52px;color:inherit;
+}
+.fav-open h3{margin:6px 0;color:var(--navy);font-size:19px;line-height:1.6}
+.fav-btn{
+  position:absolute;top:10px;inset-inline-end:10px;z-index:2;
+  width:40px;height:40px;border-radius:50%;border:1.5px solid var(--gold2);
+  background:#fff;color:var(--gold);font-size:22px;line-height:1;
+  display:flex;align-items:center;justify-content:center;
+}
+.fav-btn.on{background:var(--gold2);color:var(--navy)}
+.fav-btn:active{transform:scale(.93)}
+.rumor-card .rumor-text,.detail-card .page-title{padding-inline-end:44px}
+.app-alert{display:block;width:100%;text-align:right;font:inherit;cursor:pointer;margin-bottom:12px}
+.app-alert.world-day{background:#eef4fc;border-color:var(--blue)}
+.app-alert.bmi{background:#fdf3d7;border-color:var(--gold2)}
+.app-alert.ovulation{background:#e4f6ea;border-color:var(--green)}
+
+/* الوضع الليلي: ألوان داكنة مريحة، نفس الترتيب والشكل */
+html[data-theme="dark"]{
+  --navy:#dbe7ff; --navy2:#16265c; --blue:#6db3f2; --blue2:#8fc4f7;
+  --gold:#e3b505; --gold2:#e3b505; --red:#ff7b7b; --cream:#0b1226;
+  --card:#141e3a; --ink:#eef2fb; --muted:#a9b8d4; --line:#2a3a63;
+}
+html[data-theme="dark"] body{background:var(--cream);color:var(--ink)}
+html[data-theme="dark"] .tile,
+html[data-theme="dark"] .hotline,
+html[data-theme="dark"] .sources-line,
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .how-step,
+html[data-theme="dark"] .empty-note,
+html[data-theme="dark"] .subtopic,
+html[data-theme="dark"] .week-group,
+html[data-theme="dark"] .msg.bot,
+html[data-theme="dark"] .choice-btn,
+html[data-theme="dark"] .tool-chip,
+html[data-theme="dark"] .fav-btn{background:var(--card);color:var(--ink)}
+html[data-theme="dark"] .fav-btn.on{background:var(--gold2);color:#0b1226}
+html[data-theme="dark"] .brand .brand-name,
+html[data-theme="dark"] .tile h3,
+html[data-theme="dark"] .card h3,
+html[data-theme="dark"] .fav-open h3,
+html[data-theme="dark"] .page-title,
+html[data-theme="dark"] .count-line,
+html[data-theme="dark"] .hot-num,
+html[data-theme="dark"] .sources-line .sources-label,
+html[data-theme="dark"] .contact-mail{color:var(--navy)}
+html[data-theme="dark"] .back-level,
+html[data-theme="dark"] .chip,
+html[data-theme="dark"] .search-toggle-btn,
+html[data-theme="dark"] .search-mic-btn{background:var(--card)}
+html[data-theme="dark"] .chip.active{background:var(--blue);color:#0b1226}
+html[data-theme="dark"] .search-box input,
+html[data-theme="dark"] .tool-card input,
+html[data-theme="dark"] #chat-input{background:#0f1830;color:var(--ink);border-color:var(--line)}
+html[data-theme="dark"] .subtopic>button,
+html[data-theme="dark"] .week-group>button{background:#1a2850;color:var(--navy)}
+html[data-theme="dark"] .msg-card,
+html[data-theme="dark"] .next-vax{background:#0f1830}
+html[data-theme="dark"] .progress-note{background:#12234d;border-color:var(--line)}
+html[data-theme="dark"] .badge{background:#2a2410;color:var(--gold2)}
+html[data-theme="dark"] .vax-alert{background:#2a2410;color:var(--ink)}
+html[data-theme="dark"] .vax-alert.overdue,
+html[data-theme="dark"] .app-alert.vaccine-overdue{background:#3a1620}
+html[data-theme="dark"] .app-alert.world-day{background:#12234d}
+html[data-theme="dark"] .app-alert.ovulation{background:#123324}
+html[data-theme="dark"] .vax-item.soon{background:#2a2410}
+html[data-theme="dark"] .delete-child{background:var(--card)}
+html[data-theme="dark"] #chat{background:var(--cream)}
+html[data-theme="dark"] .chat-head{background:#0d1c4d}
+html[data-theme="dark"] #chat-form{background:#0f1830;border-top-color:var(--line)}
+html[data-theme="dark"] #chat-mic{background:var(--card)}
+html[data-theme="dark"] .update-card{background:var(--card);color:var(--ink)}
+html[data-theme="dark"] .update-versions{background:#0f1830;border-color:var(--line)}
+html[data-theme="dark"] .update-actions button{background:var(--card);color:var(--navy)}
+html[data-theme="dark"] .verdict.false{background:#3a1620}
+html[data-theme="dark"] .verdict.true{background:#123324;color:#7fe0a8}
+html[data-theme="dark"] .verdict.half{background:#2a2410}
+html[data-theme="dark"] .verdict.unknown{background:#1a2850}
