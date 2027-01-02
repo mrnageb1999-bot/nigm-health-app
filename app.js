@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "49.0";
+var APP_VERSION = "50.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -1917,23 +1917,45 @@ function homeToolsHtml() {
   return '<div class="home-tools">' +
     '<button type="button" class="tool-chip settings-chip" data-nav="settings">⚙️ الإعدادات</button></div>';
 }
+/* الإشعارات اختيارية تمامًا: الافتراضي للمستخدم الجديد شغالة،
+   ويقدر يقفلها في أي وقت من الإعدادات واختياره يتحفظ.
+   لو مقفولة: مفيش إشعارات بره ولا تنبيهات جوه ولا رسائل تفعيل،
+   والجدولة بتتمسح من الأندرويد. */
+var NOTIFY_ENABLED_KEY = "mithaqaf_notify_enabled_v1";
+function notificationsEnabled() { return lsGet(NOTIFY_ENABLED_KEY) !== "0"; }
+function setNotificationsEnabled(on) {
+  lsSet(NOTIFY_ENABLED_KEY, on ? "1" : "0");
+  syncNativeNotifications();
+  return !!on;
+}
+function notifyToggleHtml() {
+  var on = notificationsEnabled();
+  return '<button type="button" class="notify-switch' + (on ? " on" : "") +
+    '" data-notify-toggle role="switch" aria-checked="' + (on ? "true" : "false") +
+    '" aria-label="تشغيل أو إيقاف التنبيهات"><span class="notify-switch-track">' +
+    '<span class="notify-switch-knob"></span></span><span>' +
+    (on ? "التنبيهات شغالة" : "التنبيهات مقفولة") + "</span></button>";
+}
 function notifySettingsHtml() {
+  if (!notificationsEnabled())
+    return '<p class="muted">مش هيجيلك أي إشعارات ولا تنبيهات جوه التطبيق. تقدر تشغّلها في أي وقت من هنا.</p>' +
+      notifyToggleHtml();
   var bridge = androidNotify();
   if (bridge) {
     if (bridge.permissionState() === "granted")
       return '<p class="muted">التنبيهات مفعّلة، وهتوصلك إشعارات حتى والتطبيق مقفول.</p>' +
-        '<button type="button" class="tool-chip notify-chip" data-notify-test>ابعت إشعار تجريبي 🔔</button>';
+        '<button type="button" class="tool-chip notify-chip" data-notify-test>ابعت إشعار تجريبي 🔔</button>' + notifyToggleHtml();
     return '<p class="muted">فعّل التنبيهات عشان توصلك إشعارات حتى والتطبيق مقفول.</p>' +
-      '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>';
+      '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>' + notifyToggleHtml();
   }
   if (typeof window !== "undefined" && "Notification" in window && window.Notification) {
     if (window.Notification.permission === "granted")
       return '<p class="muted">التنبيهات مفعّلة في المتصفح.</p>' +
-        '<button type="button" class="tool-chip notify-chip" data-notify-test>ابعت إشعار تجريبي 🔔</button>';
+        '<button type="button" class="tool-chip notify-chip" data-notify-test>ابعت إشعار تجريبي 🔔</button>' + notifyToggleHtml();
     return '<p class="muted">فعّل التنبيهات عشان توصلك تنبيهات المتصفح.</p>' +
-      '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>';
+      '<button type="button" class="tool-chip notify-chip" data-notify>🔔 فعّل التنبيهات</button>' + notifyToggleHtml();
   }
-  return '<p class="muted">التنبيهات هتظهر جوه التطبيق لما تفتحه.</p>';
+  return '<p class="muted">التنبيهات هتظهر جوه التطبيق لما تفتحه.</p>' + notifyToggleHtml();
 }
 function renderSettings() {
   var idx = fontLevelIndex(), dark = currentTheme() === "dark";
@@ -2272,6 +2294,7 @@ function collectHomeAlerts(todayInput) {
   return alerts;
 }
 function maybeNotify(alerts) {
+  if (!notificationsEnabled()) return;
   try {
     if (typeof window === "undefined" || !("Notification" in window)) return;
     if (!window.Notification || window.Notification.permission !== "granted") return;
@@ -2286,6 +2309,7 @@ function maybeNotify(alerts) {
   } catch (e) {}
 }
 function homeAlertsHtml() {
+  if (!notificationsEnabled()) return "";
   var alerts = collectHomeAlerts(new Date());
   if (!alerts.length) return "";
   var labels = { "vaccine": "تنبيه تطعيمات:", "vaccine-overdue": "تنبيه تطعيمات:",
@@ -2382,7 +2406,8 @@ function syncNativeNotifications() {
   var bridge = androidNotify();
   if (!bridge) return 0;
   try {
-    var list = buildScheduledNotifications(new Date());
+    /* مقفولة من الإعدادات: جدول فاضي يمسح كل المنبهات المجدولة */
+    var list = notificationsEnabled() ? buildScheduledNotifications(new Date()) : [];
     bridge.schedule(JSON.stringify(list));
     return list.length;
   } catch (e) { return 0; }
@@ -2392,11 +2417,11 @@ function syncNativeNotifications() {
 function maybeAskNotifyPermission() {
   var bridge = androidNotify();
   if (!bridge || typeof document === "undefined" || !document.body) return;
+  /* الإشعارات اختيارية: الرسالة تظهر مرة واحدة بس أول مرة،
+     و«مش عايز إشعارات» يقفلها نهائيًا (ويقدر يرجع يشغّلها
+     من الإعدادات). لو مقفولة أصلًا ما تظهرش خالص. */
+  if (!notificationsEnabled() || lsGet(NOTIFY_ASKED_KEY)) return;
   var permState = bridge.permissionState();
-  /* لو الإذن ممنوح أصلًا (أندرويد أقل من 13 الإشعارات شغالة من غير
-     طلب إذن) نعرّفه مرة واحدة ونبعت تجريبي؛ ولو مش ممنوح الرسالة
-     تظهر كل فتحة لحد ما يوافق، وزرار الواجهة ثابت كمان */
-  if (permState === "granted" && lsGet(NOTIFY_ASKED_KEY)) return;
   if (document.getElementById("notify-modal")) return;
   var wrap = document.createElement("div");
   wrap.id = "notify-modal";
@@ -2413,14 +2438,18 @@ function maybeAskNotifyPermission() {
     '<div class="update-vrow"><span>⚖️ كتلة الجسم والتبويض</span><b>تذكير دوري</b></div></div>' +
     '<p class="update-status">' + (permState === "granted"
       ? "موبايلك مش محتاج طلب إذن، دوس تحت وهنبعتلك إشعار تجريبي تتأكد بيه."
-      : "لو وافقت، هيظهرلك طلب إذن الإشعارات من الموبايل، ولو الإشعارات مقفولة من الإعدادات هنفتحلك إعداداتها. ولو رفضت، التنبيهات هتظهر جوه التطبيق لما تفتحه عادي.") + '</p>' +
+      : "لو وافقت، هيظهرلك طلب إذن الإشعارات من الموبايل. ولو مش عايز إشعارات خالص دوس «مش عايز إشعارات» ومش هنسألك تاني، وتقدر تغيّر رأيك في أي وقت من الإعدادات.") + '</p>' +
     '<button type="button" class="update-download" id="notify-yes">' +
     (permState === "granted" ? "ابعت إشعار تجريبي 🔔" : "فعّل التنبيهات 🔔") + '</button>' +
-    '<div class="update-actions"><button type="button" id="notify-no">' +
-    (permState === "granted" ? "تمام" : "مش دلوقتي") + '</button></div></div>';
+    '<div class="update-actions"><button type="button" id="notify-no">مش عايز إشعارات</button></div></div>';
   document.body.appendChild(wrap);
   function close() { lsSet(NOTIFY_ASKED_KEY, "1"); if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }
-  document.getElementById("notify-no").addEventListener("click", close);
+  document.getElementById("notify-no").addEventListener("click", function () {
+    close();
+    setNotificationsEnabled(false);
+    toast("تمام، مش هيجيلك إشعارات. تقدر تشغّلها من الإعدادات في أي وقت");
+    if (state.view === "home" || state.view === "settings") render();
+  });
   document.getElementById("notify-yes").addEventListener("click", function () {
     close();
     try {
@@ -2431,7 +2460,7 @@ function maybeAskNotifyPermission() {
 }
 if (typeof window !== "undefined") {
   window.__nigmNotifyPermission = function (granted) {
-    toast(granted ? "اتفعّلت التنبيهات 🔔" : "تمام، التنبيهات هتظهر جوه التطبيق لما تفتحه");
+    toast(granted ? "اتفعّلت التنبيهات 🔔" : "تمام، تقدر تقفل التنبيهات خالص من الإعدادات");
     syncNativeNotifications();
     if (state.view === "home" || state.view === "settings") render();
   };
@@ -2622,7 +2651,6 @@ function renderHome() {
   $("view").innerHTML =
     '<div class="brand"><img src="assets/nigm-logo.jpg" alt="لوجو المثقف الصحي">' +
     '<div class="brand-name">المثقف الصحي</div></div>' +
-    homeToolsHtml() +
     homeAlertsHtml() +
     '<div class="tiles" role="group" aria-label="' + esc(h.tilesGroupLabel) + '">' +
     '<button type="button" class="tile topics" data-nav="topics"><span class="tile-num">١</span>' +
@@ -2648,7 +2676,8 @@ function renderHome() {
     '<span class="source-item"><img src="assets/who-logo.svg" alt="شعار منظمة الصحة العالمية">منظمة الصحة العالمية</span>' +
     "</div>" +
     '<div class="contact-line">للشكاوى والاقتراحات: ' +
-    '<a class="contact-mail" href="mailto:mrnageb1999@gmail.com?subject=%D8%B4%D9%83%D9%88%D9%89%20%D8%A3%D9%88%20%D8%A7%D9%82%D8%AA%D8%B1%D8%A7%D8%AD%20%E2%80%94%20%D8%A7%D9%84%D9%85%D8%AB%D9%82%D9%81%20%D8%A7%D9%84%D8%B5%D8%AD%D9%8A" aria-label="ابعت بريد إلكتروني للشكاوى والاقتراحات">mrnageb1999@gmail.com</a></div></div>';
+    '<a class="contact-mail" href="mailto:mrnageb1999@gmail.com?subject=%D8%B4%D9%83%D9%88%D9%89%20%D8%A3%D9%88%20%D8%A7%D9%82%D8%AA%D8%B1%D8%A7%D8%AD%20%E2%80%94%20%D8%A7%D9%84%D9%85%D8%AB%D9%82%D9%81%20%D8%A7%D9%84%D8%B5%D8%AD%D9%8A" aria-label="ابعت بريد إلكتروني للشكاوى والاقتراحات">mrnageb1999@gmail.com</a></div></div>' +
+    homeToolsHtml();
 }
 /* ---------- الموضوعات ---------- */
 function sectionCards(s) { return D.topics.filter(function (t) { return t.cat === s.title; }); }
@@ -4289,7 +4318,7 @@ function init() {
   splash.addEventListener("keydown", hideSplash);
 
   document.addEventListener("click", function (ev) {
-    var el = ev.target.closest ? ev.target.closest("[data-fav],[data-fav-open],[data-font],[data-theme-toggle],[data-notify],[data-notify-test],[data-nav],[data-section],[data-sub],[data-topic],[data-month],[data-cat],[data-rumor-toggle],[data-topics-back],[data-open-campaign],[data-week],[data-copy-topic],[data-copy-rumor],[data-copy-camp],[data-ask-nigm],[data-suggest-q],[data-article],[data-news-back]") : null;
+    var el = ev.target.closest ? ev.target.closest("[data-fav],[data-fav-open],[data-font],[data-theme-toggle],[data-notify],[data-notify-test],[data-notify-toggle],[data-nav],[data-section],[data-sub],[data-topic],[data-month],[data-cat],[data-rumor-toggle],[data-topics-back],[data-open-campaign],[data-week],[data-copy-topic],[data-copy-rumor],[data-copy-camp],[data-ask-nigm],[data-suggest-q],[data-article],[data-news-back]") : null;
     if (!el) return;
     var st = state.topics;
     if (el.hasAttribute("data-fav")) {
@@ -4316,6 +4345,20 @@ function init() {
       render(); return;
     }
     if (el.hasAttribute("data-theme-toggle")) { toggleTheme(); render(); return; }
+    if (el.hasAttribute("data-notify-toggle")) {
+      var turningOn = !notificationsEnabled();
+      setNotificationsEnabled(turningOn);
+      if (turningOn) {
+        var tbridge = androidNotify();
+        try {
+          if (tbridge && tbridge.permissionState() !== "granted") tbridge.requestPermission();
+          else if (!tbridge && window.Notification && window.Notification.permission === "default")
+            window.Notification.requestPermission().then(function () { render(); });
+        } catch (e) {}
+        toast("التنبيهات شغالة 🔔");
+      } else toast("التنبيهات اتقفلت، مش هيجيلك أي إشعارات");
+      render(); return;
+    }
     if (el.hasAttribute("data-notify-test")) {
       var nbridge = androidNotify();
       try {
@@ -4334,10 +4377,10 @@ function init() {
       }
       try {
         window.Notification.requestPermission().then(function (perm) {
-          toast(perm === "granted" ? "اتفعّلت التنبيهات 🔔" : "التنبيهات هتظهر جوه التطبيق لما تفتحه");
+          toast(perm === "granted" ? "اتفعّلت التنبيهات 🔔" : "تمام، تقدر تقفل التنبيهات خالص من الإعدادات");
           render();
         });
-      } catch (e) { toast("التنبيهات هتظهر جوه التطبيق لما تفتحه"); }
+      } catch (e) { toast("تمام، تقدر تقفل التنبيهات خالص من الإعدادات"); }
       return;
     }
     if (el.hasAttribute("data-nav")) { go(el.getAttribute("data-nav")); return; }
@@ -4516,6 +4559,7 @@ if (typeof module !== "undefined" && module.exports) {
     bmiAlert: bmiAlert, ovulationAlert: ovulationAlert, collectHomeAlerts: collectHomeAlerts,
     homeAlertsHtml: homeAlertsHtml, buildScheduledNotifications: buildScheduledNotifications,
     syncNativeNotifications: syncNativeNotifications, maybeAskNotifyPermission: maybeAskNotifyPermission,
+    notificationsEnabled: notificationsEnabled, setNotificationsEnabled: setNotificationsEnabled, notifyToggleHtml: notifyToggleHtml,
     APP_VERSION: APP_VERSION, isNewerVersion: isNewerVersion, checkForUpdate: checkForUpdate,
     showUpdateModal: showUpdateModal, startUpdateDownload: startUpdateDownload };
 }

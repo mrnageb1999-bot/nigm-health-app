@@ -728,7 +728,7 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
 
 /* ---------- المفضلة وحجم الخط والوضع الليلي والتنبيهات ---------- */
 #view,#chat{zoom:var(--font-scale,1)}
-.home-tools{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 14px}
+.home-tools{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:18px 0 6px}
 .tool-chip{
   background:#fff;border:1.5px solid var(--blue);color:var(--blue);border-radius:999px;
   padding:7px 16px;font-weight:800;font-size:15px;
@@ -738,6 +738,13 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
 .tool-chip:disabled{opacity:.4;cursor:default}
 .font-tools{display:inline-flex;gap:6px}
 .settings-chip{padding:9px 26px;font-size:16px}
+.notify-switch{display:inline-flex;align-items:center;gap:10px;background:transparent;border:0;padding:6px 2px;font:inherit;font-weight:800;font-size:16px;color:var(--navy);cursor:pointer;margin-inline-start:10px;vertical-align:middle}
+.notify-switch-track{width:52px;height:30px;border-radius:999px;background:#c9d2e3;position:relative;transition:background .2s;flex:none}
+.notify-switch-knob{position:absolute;top:3px;inset-inline-start:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.3);transition:transform .2s}
+.notify-switch.on .notify-switch-track{background:var(--blue)}
+.notify-switch.on .notify-switch-knob{transform:translateX(-22px)}
+html[data-theme="dark"] .notify-switch{color:var(--navy)}
+html[data-theme="dark"] .notify-switch-track{background:#33415e}
 .settings-row{margin-bottom:12px}
 .settings-row h3{margin:0 0 6px;color:var(--navy);font-size:19px}
 .settings-row p{margin:0 0 12px;line-height:1.7}
