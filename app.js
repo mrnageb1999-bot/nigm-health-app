@@ -1343,14 +1343,25 @@ function nigmReply(q) {
   var approved = approvedMatch(q);
   var approvedCands = LAST_APPROVED_CANDS.slice();
   /* 3) يوم عالمي بعلامة صريحة */
-  var worldExplicit = /(يوم عالمي|اليوم العالمي|اسبوع عالمي|الاسبوع العالمي|يوم دولي|اليوم الدولي|شهر التوعيه|امتي اليوم|امتي الاسبوع|تاريخ اليوم|معاد اليوم|يوم ايه|اسبوع ايه)/.test(nq);
+  var worldExplicit = /(يوم عالمي|اليوم العالمي|اسبوع عالمي|الاسبوع العالمي|يوم دولي|اليوم الدولي|شهر التوعيه|امتي اليوم|امتي الاسبوع|تاريخ اليوم|معاد اليوم|يوم ايه|اسبوع ايه)/.test(nq) ||
+    /(^|\s)(يوم|اسبوع|شهر)\s+(التوعيه|\S+\s+(العالمي|الدولي))/.test(nq);
+  /* اسم اليوم نفسه مذكور حرفيًا في السؤال (زي زرار «اسأل نجم عن
+     اليوم ده» في الكارت): ده أوضح قصد، يرد بشرح اليوم على طول */
+  var worldExact = null;
+  D.worldDays.forEach(function (w) {
+    var bare = w.name.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
+    if (nq.indexOf(normalize(w.name)) !== -1 || nq.indexOf(normalize(bare)) !== -1)
+      if (!worldExact || w.name.length > worldExact.name.length) worldExact = w;
+  });
   var worldRanked = ranked(D.worldDays, worldDayScoreDetail, q, 0);
   function worldHtml(w) {
     return "<p><b>" + esc(w.name) + "</b></p><p><b>معاده:</b> " + esc(w.date) + " (شهر " + esc(w.month) + ")</p>" +
-      "<p><b>هدفه:</b> " + esc(w.about) + "</p>" +
+      "<p>" + esc(w.detail || w.about) + "</p>" +
       "<p>هتلاقيه في قسم <b>الموضوعات الصحية ← الأيام العالمية</b> مع باقي أيام وأسابيع التوعية بتواريخها، ولو عايز شرح الموضوع نفسه اسألني عنه.</p>" +
-      sourceDetails("منظمة الصحة العالمية — حملات وأيام الصحة العالمية، ووزارة الصحة والسكان المصرية", null);
+      sourceDetails(w.sourceName || "منظمة الصحة العالمية — حملات وأيام الصحة العالمية، ووزارة الصحة والسكان المصرية", w.sourceUrl || null);
   }
+  if (worldExact)
+    return { kind: "world-day", html: worldHtml(worldExact) };
   if (worldExplicit && worldRanked.length && worldRanked[0].score >= 8)
     return { kind: "world-day", html: worldHtml(worldRanked[0].item) };
   /* 4) حملة 365 */
@@ -1980,7 +1991,8 @@ function renderTopics() {
       D.worldDays.filter(function (w) { return st.month === "الكل" || w.month === st.month; })
         .map(function (w) {
           return '<article class="card world-card"><h3>' + esc(w.name) + '</h3>' +
-            '<p class="world-date">' + esc(w.date) + " · شهر " + esc(w.month) + "</p><p>" + esc(w.about) + "</p>" +
+            '<p class="world-date">' + esc(w.date) + " · شهر " + esc(w.month) + "</p><p>" + esc(w.detail || w.about) + "</p>" +
+            sourceDetails(w.sourceName, w.sourceUrl) +
             '<button type="button" class="chip" data-ask-nigm="' + esc(tp.worldAskTemplate.replace("{name}", w.name)) + '">' + esc(tp.worldCardOpen) + "</button></article>";
         }).join("");
   } else if (st.level === "campaign") {
