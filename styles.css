@@ -387,6 +387,9 @@ details.source[open] .source-body,.msg details.msg-source[open]>*:not(summary){a
 .msg.user{transform-origin:bottom left}
 @keyframes msgIn{from{opacity:0;transform:translateY(16px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
 .typing{display:flex;align-items:center;gap:6px}
+.typing .thinking-text{color:var(--navy);font-weight:700}
+.typing.thinking .dot:nth-child(3){animation-delay:.15s;background:var(--blue)}
+.typing.thinking .dot:nth-child(4){animation-delay:.3s;background:var(--red)}
 .typing .dot{
   width:8px;height:8px;border-radius:50%;background:var(--gold);display:inline-block;
   animation:typingBounce 1.1s var(--ease-inout) infinite;

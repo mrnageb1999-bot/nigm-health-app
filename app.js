@@ -472,7 +472,7 @@ var BODY_POSSESSIVE = {};
 ["ركبتي", "ضهري", "صباعي", "ايدي", "رجلي", "كتفي", "رقبتي", "دماغي", "راسي", "عيني", "ودني",
  "سناني", "ضرسي", "بطني", "صدري", "قلبي", "شعري", "ضفري", "جلدي", "وشي", "مناخيري", "زوري",
  "حلقي", "معدتي", "كبدي", "كليتي", "مفاصلي", "عضلاتي", "اعصابي", "مزاجي", "ذاكرتي", "نظري",
- "سمعي", "لساني", "كوعي", "معصمي", "فخدي", "سمانتي", "كعبي", "نفسي", "جسمي", "لوزي"]
+ "سمعي", "لساني", "لسانه", "لسانها", "كوعي", "معصمي", "فخدي", "سمانتي", "كعبي", "نفسي", "جسمي", "لوزي"]
  .forEach(function (w) { BODY_POSSESSIVE[normalize(w)] = 1; });
 function healthTokens(q) {
   var toks = expandTokens(q).filter(function (t) { return !IGNORE[t]; });
@@ -509,6 +509,10 @@ function isHealthRelated(q) { return healthSignalLevel(q) >= 1; }
    دوا/علاج/دكتور، أو مرض مع سياق (عندي/مريض/اعراض) */
 function hasStrongHealthSignal(q) {
   var nq = normalize(q), toks = tokensOf(q);
+  /* طوارئ مجرى الهوا إشارة صحية قوية دايمًا، حتى لو السؤال فيه
+     كورة/لعب/ماتش: «صاحبي بلع لسانه» إسعافات أولية مش رياضة */
+  if (/(بلع لسانه|بلع لسانها|بلع اللسان|لسانه اتبلع|انسداد مجري الهوا|مجري الهوا|اختناق|اختنق|بيختنق|بيشرق|شرقان|فقد الوعي|فاقد الوعي|اغمي عليه|مغمى عليه|مش بيتنفس|توقف التنفس|وضع الافاقه|انعاش قلبي)/.test(nq))
+    return true;
   for (var i = 0; i < toks.length; i++)
     if (BODY_POSSESSIVE[toks[i]] || BODY_POSSESSIVE[toks[i].replace(/^[وف]/, "")]) return true;
   if (/(بيوجع|بتوجع|وجعني|وجعها|وجعه|بيالم|تعبان|تعبانه|تنميل|منمل|بيترعش|بترعش|رعشه|بيطقطق|طقطقه|قافش|وارم|وارمه|منتفخ|منفوخ|بيهرش|هرش|حكه|نزيف|بينزف|ضيق نفس|نفسي قصير|نهجان|خفقان|بيدق بسرعه|بنسى|نسيان|بتلخبط|مزاجي وحش|مخنوق|قلقان|مش بنام|مش عارف انام|مش قادره انام|بصحى تعبان|مش بياكل|مش راضي يرضع|مش راضيه ترضع|دوخه|دايخ|غثيان|ترجيع|سخونيه|كحه|اسهال|امساك|حرقان|حساسيه|طفح|تشنج|اغماء|هيغمي|بيخس|بخس|خسسان)/.test(nq))
@@ -519,7 +523,9 @@ function hasStrongHealthSignal(q) {
   if (/(حامل|رضاعه|مولود|رضيع|جنين)/.test(nq) &&
       /(وجع|الم|تعب|دوخه|ترجيع|غثيان|اكل|دوا|نزيف|حركه|مش|خايف|قلق|اعمل|ينفع)/.test(nq))
     return true;
-  if (/(سرطان|ربو|انيميا|اكتئاب|صرع|زهايمر|حصبه|ملاريا|كوليرا|سل|درن|سعار|جذام|صدفيه|اكزيما|بهاق|نقرس|خشونه|روماتيزم|غده درقيه|تكيس|بواسير|فتق|دوالي|جلطه|شلل|توحد|ثلاسيميا|هيموفيليا|بلهارسيا|رباط صليبي)/.test(nq))
+  if (/(اصابه|التواء|تمزق|شد عضلي|اكل صحي|نظام غذائي|تغذيه سليمه|قبل التمرين|بعد التمرين|لياقه بدنيه)/.test(nq))
+    return true;
+  if (/(سرطان|ربو|انيميا|اكتئاب|صرع|زهايمر|حصبه|ملاريا|كوليرا|سل|درن|سعار|جذام|صدفيه|اكزيما|بهاق|نقرس|خشونه|روماتيزم|غده درقيه|تكيس|بواسير|فتق|دوالي|جلطه|شلل|توحد|ثلاسيميا|هيموفيليا|بلهارسيا|(ال)?رباط (ال)?صليبي)/.test(nq))
     return true;
   if (/(سكر|ضغط)/.test(nq) && /(عندي|عنده|عندها|مريض|دوا|علاج|اعراض|عالي|واطي|منخفض|مرتفع|قياس|تحليل|اكل|ينفع|اخد)/.test(nq))
     return true;
@@ -557,9 +563,22 @@ function isClearlyOffTopic(q) {
   if (/(الجو بكره|طقس بكره|درجه الحراره بكره|هتمطر|(الجو|الطقس) (عامل|اخباره|هيكون))/.test(nq)) return true;
   return false;
 }
+/* قراءة السؤال كله قبل أي رفض: بنقسمه لأجزاء (على الواو والفواصل)
+   ونبص على كل جزء لوحده. لو أي جزء فيه إشارة صحية — قوية أو كلمة
+   صحية واضحة في جزء مش برّه الصحة أصلًا — يبقى السؤال صحي وكلمات
+   زي كورة/امتحان/شراء في باقي السؤال ما تلغيهوش. الرفض بس لما
+   السؤال كله برّه الصحة ومفيش فيه أي إشارة صحية */
+function hasAnyHealthSignal(q) {
+  if (hasStrongHealthSignal(q)) return true;
+  var parts = String(q || "").split(/[؟?،,؛;.]+|\s+و(?=[\u0600-\u06FF]{2,})/);
+  for (var i = 0; i < parts.length; i++) {
+    var part = parts[i].trim();
+    if (part && !isClearlyOffTopic(part) && healthSignalLevel(part) >= 2) return true;
+  }
+  return false;
+}
 function isOffTopicIntent(q, early) {
-  /* الرفض بس لما السؤال واضح إنه برّه الصحة ومفيش إشارة صحية قوية */
-  return isClearlyOffTopic(q) && !hasStrongHealthSignal(q);
+  return isClearlyOffTopic(q) && !hasAnyHealthSignal(q);
 }
 /* عبارة مفتاحية متغطية لو كل كلماتها المميزة متطابقة مستوى ≥2 */
 function keywordPhrasesCovered(phrases, distinctive) {
@@ -3338,6 +3357,14 @@ var WAITING_TEXT = "استنى عليّا ثانية واحدة، بدوّرلك
 function typingHtml() {
   return '<p class="typing" aria-label="نجم بيكتب"><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>';
 }
+/* مؤشر «نجم بيفكر…»: لحظة قصيرة بعد السؤال عشان يبان إنه قرأ
+   السؤال كله وفكر قبل ما يجاوب، من غير ما يعطل التجربة */
+var THINKING_TEXT = "نجم بيفكر";
+var THINKING_MS = 700;
+function thinkingHtml() {
+  return '<p class="typing thinking" aria-label="نجم بيفكر"><span class="thinking-text">' +
+    THINKING_TEXT + '…</span><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>';
+}
 function showReplyIn(div, r, opts) {
   if (opts && opts.fromVoice) stopSpeaking(); /* اقطع عبارة الانتظار */
   decorateBotMessage(div, r.html, !!(opts && opts.fromVoice), null, r.voiceQuestion, (opts && opts.question) || r.question);
@@ -3421,7 +3448,7 @@ function askNigm(q, opts) {
   stopSpeaking();
   addMsg((opts && opts.fromVoice ? '<div class="voice-question-label">سؤال صوتي</div>' : "") +
     "<p>" + esc(q) + "</p>", "user");
-  var typing = addMsg(typingHtml(), "bot", { typing: true });
+  var typing = addMsg(thinkingHtml(), "bot", { typing: true });
   setTimeout(function () {
     var reply;
     try { reply = nigmReply(q); }
@@ -3429,7 +3456,7 @@ function askNigm(q, opts) {
     if (reply.kind === "choice") { renderChoice(typing, reply, opts); return; }
     if (reply.kind !== "unknown-health") { showReplyIn(typing, reply, opts); return; }
     goAiPath(q, reply, opts, typing);
-  }, 350);
+  }, THINKING_MS);
 }
 /* ترحيب نجم التفاعلي: النجمة تطلع من مكان الزرار العائم لوسط الشاشة
    مع فقاعة كلام، وبعدين ترجع مكانها ويظهر الشات. الحركة قصيرة
@@ -3701,7 +3728,7 @@ if (typeof module !== "undefined" && module.exports) {
     topicScoreDetail: topicScoreDetail, rumorScoreDetail: rumorScoreDetail,
     approvedMatch: approvedMatch, approvedConfident: approvedConfident,
     approvedChoiceCandidates: approvedChoiceCandidates, unknownHealthReply: unknownHealthReply,
-    isHealthRelated: isHealthRelated, healthSignalLevel: healthSignalLevel, hasStrongHealthSignal: hasStrongHealthSignal, hasHealthDoubt: hasHealthDoubt, isClearlyOffTopic: isClearlyOffTopic, data: D,
+    isHealthRelated: isHealthRelated, healthSignalLevel: healthSignalLevel, hasStrongHealthSignal: hasStrongHealthSignal, hasAnyHealthSignal: hasAnyHealthSignal, hasHealthDoubt: hasHealthDoubt, isClearlyOffTopic: isClearlyOffTopic, isOffTopicIntent: isOffTopicIntent, thinkingHtml: thinkingHtml, THINKING_MS: THINKING_MS, data: D,
     lastApprovedCands: function () { return LAST_APPROVED_CANDS; },
     syncAnswersOnline: syncAnswersOnline, flushUnknownQuestions: flushUnknownQuestions,
     syncOnline: syncOnline,
