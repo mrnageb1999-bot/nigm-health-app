@@ -12,7 +12,7 @@ var UI = D.uiTexts, TPL = D.templates, M = D.matching;
    طول ما هو placeholder، نجم بيشتغل محليًا زي ما هو بالظبط. */
 /* إصدار التطبيق الحالي — لازم يطابق versionName في الـAPK، وبيتقارن
    بأحدث إصدار على GitHub Releases عشان التطبيق ينبّه لو في تحديث */
-var APP_VERSION = "43.0";
+var APP_VERSION = "44.0";
 var UPDATE_CHECK = {
   apiUrl: "https://api.github.com/repos/mrnageb1999-bot/nigm-health-app/releases/latest",
   dismissedKey: "nigm_update_dismissed",
@@ -2120,7 +2120,7 @@ function renderVaccines() { renderCalculators(); }
 function renderCalculators() {
   var todayISO = isoDate(new Date());
   $("view").innerHTML = backHomeBtn() +
-    '<h2 class="page-title">حاسبات صحية</h2>' +
+    '<h2 class="page-title">حسابات صحية</h2>' +
     '<p class="page-sub">تذكير بمواعيد تطعيمات الأطفال وحسابات سريعة وتقديرية تساعدك تتابع، ومش بديل عن الدكتور.</p>' +
     vaccinesToolHtml() +
     '<form id="bmi-form" class="card tool-card"><h3>كتلة الجسم</h3>' +
@@ -2190,8 +2190,8 @@ function renderHome() {
     "<h3>أخبار ومقالات صحية</h3><p>أخبار الصحة في مصر من مصادر رسمية، ومقالات توعية تقراها هنا</p>" +
     '<span class="tile-open">افتح الأخبار والمقالات ←</span></button>' +
     '<button type="button" class="tile calculators" data-nav="calculators"><span class="tile-num">٤</span>' +
-    "<h3>حاسبات صحية</h3><p>تذكير تطعيمات الأطفال، كتلة الجسم، معاد الولادة المتوقع، وأيام التبويض</p>" +
-    '<span class="tile-open">افتح الحاسبات ←</span></button></div>' +
+    "<h3>حسابات صحية</h3><p>تذكير تطعيمات الأطفال، كتلة الجسم، معاد الولادة المتوقع، وأيام التبويض</p>" +
+    '<span class="tile-open">افتح الحسابات ←</span></button></div>' +
     '<div class="hotlines" role="group" aria-label="' + esc(h.hotlinesGroupLabel) + '">' +
     h.hotlines.map(function (x) {
       return '<a class="hotline" href="' + esc(x.href) + '" aria-label="' + esc(x.ariaLabel) + '">' +
